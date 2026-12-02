@@ -158,13 +158,7 @@ function Manager:SetOpenedCount(count)
 end
 
 function Manager:ResetOpenedCount()
-    local checkpoint=0
-    for _,count in ipairs(self.config.SearchCountCheckpoints or {}) do
-        if count<=self.TotalOpenedCount and count>checkpoint then
-            checkpoint=count
-        end
-    end
-    return self:SetOpenedCount(checkpoint)
+    return self:SetOpenedCount(0)
 end
 
 function Manager:ResetDesk(actor)

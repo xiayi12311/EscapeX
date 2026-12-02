@@ -1,10 +1,19 @@
 -- Placeholder content/text: replace resources before production acceptance.
+local classroomGoal = 12
 local Config = {
-    FixedSearchOutcomes = {[5]='NoteEvent_05', [10]='NoteEvent_10', [12]='LibraryKey'},
-    SearchCountCheckpoints = {5, 10},
+    ClassroomProgress = {
+        Goal = classroomGoal,
+        CaptureLoss = 3,
+        CaptureHint = '课桌顺序被打乱了',
+        HintSeconds = 2,
+    },
+    SearchCompletionSkill = {
+        ClassPath = 'Asset/Blueprint/Prefabs/Skills/SK_DeskSearchHand.SK_DeskSearchHand_C',
+    },
+    FixedSearchOutcomes = {[5]='NoteEvent_05', [10]='NoteEvent_10', [classroomGoal]='LibraryKey'},
     -- Functional count triggers, dispatched by DeskSearchService when an opened
     -- search reaches the count. Outcome rendering stays in FixedSearchOutcomes.
-    CountTriggers = {[7]='EnableSecondRoute', [12]='RemoveClassAirWalls'},
+    CountTriggers = {[7]='EnableSecondRoute', [classroomGoal]='RemoveClassAirWalls'},
     -- Count-trigger removals are data driven so the map only owns actor tags.
     TaggedActorRemovals = {
         RemoveClassAirWalls = {Tag='ClassAirWall', ExpectedCount=2},

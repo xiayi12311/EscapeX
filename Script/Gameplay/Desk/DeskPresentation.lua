@@ -1,4 +1,4 @@
--- Client-only visual state. One timer per relevant desk; never commits gameplay.
+-- 客户端播放课桌动画并显示抽屉内容。
 local P={}
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
@@ -32,14 +32,33 @@ local function closeUI(a)
     a.DeskProgressUI=nil
 end
 local function stopSequence(a)
-    if valid(a.DeskSequencePlayer) then a.DeskSequencePlayer:Stop() end
-    if valid(a.DeskSequenceActor) then a.DeskSequenceActor:K2_DestroyActor() end
-    a.DeskSequencePlayer=nil; a.DeskSequenceActor=nil
+    local sequence=a.DeskOpenSequence
+    if valid(sequence) and valid(sequence.SequencePlayer) then sequence:StopPlay() end
 end
--- 新模型（Asset/Models/SchoolDesk）：抽屉沿本地 -Y 抽出 18cm，组件原点归零；
--- 内容物放在抽屉内腔，内底 57.6cm、内腔中心相对抽屉 -0.8cm。
-local DRAWER_TRAVEL=-18
-local DRAWER_Z=0
+
+local function startSequence(a)
+    local sequence=a.DeskOpenSequence
+    assert(valid(sequence),'[DeskSearch] 缺少 DeskOpenSequence 组件')
+    sequence:StartPlay(0,true)
+    local player=sequence.SequencePlayer
+    assert(valid(player) and player:GetLength()>0,'[DeskSearch] 课桌 AS 播放器或时间轴无效')
+    return player
+end
+
+-- 原地采样开合姿态。序列采用保持状态，停止后保留最后求值的位置。
+local function seekDrawer(a,opened)
+    local sequence=a.DeskOpenSequence
+    local player=valid(sequence) and sequence.SequencePlayer
+    if not valid(player) then
+        if not opened then return end
+        player=startSequence(a)
+    end
+    local start=player:GetPlaybackStartSeconds()
+    player:JumpToPosition(opened and player:GetPlaybackEndSeconds() or start)
+    stopSequence(a)
+end
+
+-- 内容物贴在抽屉内底，与 Drawer 一起移动。
 local CONTENT_Y=-0.8
 local CONTENT_FLOOR_Z=57.6
 local function contentZ(a)
@@ -62,9 +81,9 @@ local function contentAt(a)
     a.DeskContent:K2_SetRelativeLocation({X=0,Y=CONTENT_Y,Z=contentZ(a)},false,{},true)
 end
 local function drawerAt(a,opened)
-    local offset=opened and DRAWER_TRAVEL or 0
-    if valid(a.Drawer) then
-        a.Drawer:K2_SetRelativeLocation({X=0,Y=offset,Z=DRAWER_Z},false,{},true)
+    if a.DeskDrawerOpened~=opened then
+        seekDrawer(a,opened)
+        a.DeskDrawerOpened=opened
     end
     if valid(a.DeskContent) then
         if ensureContentAttached(a) then
@@ -99,27 +118,22 @@ function P.Apply(a,s)
     closeUI(a)
     if s.State=='Opening' then ensureTimer(a) else stopTimer(a) end
     if s.State=='Closed' or s.State=='Searching' then
-        stopSequence(a); drawerAt(a,false)
+        drawerAt(a,false)
     elseif s.State=='Opening' then
         stopSequence(a)
+        a.DeskDrawerOpened=nil
+        local duration=s.OpenDuration or 1
         local elapsed=math.max(0,openingNow-(s.OpenStartTime or openingNow))
-        if elapsed<(s.OpenDuration or 1) then
-            local ok,err=pcall(function()
-                local sequence=UE.LoadObject('/EscapeX/Asset/Sequences/LS_DeskOpen.LS_DeskOpen')
-                local library=UGCObjectUtility.GetClassDefaultObject(
-                    UE.LoadClass('/Script/LevelSequence.LevelSequencePlayer'))
-                local player,actor=library.CreateLevelSequencePlayer(a,sequence,
-                    {LoopCount=0,PlayRate=1/(s.OpenDuration or 1),StartTime=0,bRestoreState=false},nil)
-                assert(valid(player) and valid(actor),'sequence player unavailable')
-                a.DeskSequencePlayer=player; a.DeskSequenceActor=actor
-                actor:UGCAddBinding(a,'DeskSequenceAuthoring')
-                player:SetPlaybackPosition(elapsed/(s.OpenDuration or 1))
-                player:Play()
-            end)
-            if not ok then ugcprint('[DeskSearch] Sequence error: '..tostring(err)) end
-        else drawerAt(a,true) end
+        if elapsed<duration then
+            local player=startSequence(a)
+            local length=player:GetLength()
+            player:SetPlayRate(length/duration)
+            player:JumpToPosition(player:GetPlaybackStartSeconds()+length*elapsed/duration)
+        else
+            drawerAt(a,true)
+        end
     elseif s.State=='Opened' then
-        stopSequence(a); drawerAt(a,true)
+        drawerAt(a,true)
     end
 end
 
@@ -133,9 +147,7 @@ function P.Update(a)
         if currentTime==nil then return end
         local elapsed=currentTime-(s.OpenStartTime or currentTime)
         if elapsed>=(s.OpenDuration or 1) then
-            -- 序列播完会把绑定组件还原，这里在时长到达时立即落到打开姿态，
-            -- 避免等服务端 Opened 快照期间抽屉自己滑回闭合位置。
-            stopSequence(a)
+            -- 在等待 Opened 快照期间也保持抽屉开到最后一帧。
             drawerAt(a,true)
         elseif elapsed>=(s.RevealOffset or 0.8) then
             if valid(a.DeskContent) and not a.DeskContentItemBacked then

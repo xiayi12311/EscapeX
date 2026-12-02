@@ -113,7 +113,7 @@ function M.Stop(actor)
     current=nil
     if c.timer then UGCTimerUtility.RemoveLuaTimer(c.timer) end
     clearSpringIgnore(c)
-    if valid(c.controller) then c.controller:SetIgnoreLookInput(false) end
+    if c.kind=='carry' and valid(c.controller) then c.controller:SetIgnoreLookInput(false) end
     ugcprint('[CaptureCamera] view released')
 end
 
@@ -146,12 +146,12 @@ function M.Start(actor,kind)
     local controller=UGCGameSystem.GetLocalPlayerController()
     local pawn=UGCGameSystem.GetLocalPlayerPawn()
     if not (valid(actor) and valid(controller) and valid(pawn)) then
-        ugcprint('[CaptureCamera] cannot lock view: actor, controller or pawn unavailable')
+        ugcprint('[CaptureCamera] cannot initialize view: actor, controller or pawn unavailable')
         return
     end
     local c={actor=actor,controller=controller,pawn=pawn,kind=kind}
     current=c
-    controller:SetIgnoreLookInput(true)
+    if kind=='carry' then controller:SetIgnoreLookInput(true) end
     if ignoreCarrierOnSpringArm and kind=='carry' then
         c.ignoredCarrier=actor
         local n=ensureCarrierIgnore(c)
@@ -162,7 +162,8 @@ function M.Start(actor,kind)
         end
     end
     update(c)
-    if current~=c then return end
+    -- 绑柱只对齐一次镜头，随后由玩家控制视角。
+    if current~=c or kind~='carry' then return end
     c.timer=UGCTimerUtility.CreateLuaTimer(interval,function() update(c) end,true,'EscapeX.CaptureCamera')
     ugcprint('[CaptureCamera] view locked '..kind)
 end

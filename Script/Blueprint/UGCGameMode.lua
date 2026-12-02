@@ -97,16 +97,15 @@ function UGCGameMode:ResetAllDesks()
     return DeskSearch.ResetAllDesks(self)
 end
 
--- A confirmed grab resets desks for everyone and restores the last count checkpoint.
--- Reset desks first to invalidate active searches and delayed reveals.
+-- 成功抓取只触发一次教室洗牌和全队进度扣减。
 function UGCGameMode:OnPlayerCaptured(PlayerKey, CaptureSessionId)
-    assert(self:HasAuthority(), 'capture round reset is server-only')
+    assert(self:HasAuthority(), 'capture progress penalty is server-only')
     PushPull.CancelPlayer(self, PlayerKey, 'PLAYER_BUSY')
-    local ok, reason = self:ResetAllDesks()
-    assert(ok, 'capture desk reset failed: ' .. tostring(reason))
-    assert(self:ResetOpenedCount(), 'capture desk count reset failed')
-    ugcprint('[DeskSearch] Round reset on capture player=' .. tostring(PlayerKey)
-        .. ' session=' .. tostring(CaptureSessionId))
+    local ok, reason = DeskSearch.ApplyCapturePenalty(self)
+    if not ok then
+        ugcprint('[DeskSearch] ERROR: capture shuffle failed player=' .. tostring(PlayerKey)
+            .. ' session=' .. tostring(CaptureSessionId) .. ' reason=' .. tostring(reason))
+    end
 end
 
 ---玩家被淘汰事件，基类实现为空，生效范围：服务器

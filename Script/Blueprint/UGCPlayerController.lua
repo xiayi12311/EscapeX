@@ -6,8 +6,10 @@
 ---@field StartSequenceFreezePlayers bool
 --Edit Below--
 local DeskSearch=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskSearchService')
+local DeskRewardToast=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskRewardToast')
 local Capture=UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureService')
 local Focus=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskFocusPresentation')
+local ClassroomHUD=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.ClassroomSearchHUD')
 local FirstPerson=UGCGameSystem.UGCRequire('Script.Gameplay.FirstPerson')
 local StartSequence=UGCGameSystem.UGCRequire('Script.Gameplay.StartSequence')
 local PushPullConfig=UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullConfig')
@@ -37,15 +39,18 @@ function PlayerController:ReceiveBeginPlay()
     PushPullPresentation.Monitor()
     FirstPerson.MonitorLocal(self)
     StartSequence.PlayLocal(self)
+    ClassroomHUD.Begin(self)
 end
 
 function PlayerController:ReceiveEndPlay(reason)
+    DeskRewardToast.End(self)
     PushPullPresentation.StopMonitor()
     PushPullFocus.StopMonitor()
     ZombieStartFocus.End(self)
     ShopPresentation.Close(self)
     ZombieBoardFocus.End(self)
     ZombieWaveHUD.End(self)
+    ClassroomHUD.End(self)
     FirstPerson.StopLocal(self)
     StartSequence.StopLocal(self)
     PlayerController.SuperClass.ReceiveEndPlay(self,reason)
@@ -124,6 +129,12 @@ function PlayerController:ServerRequestDeskSearch(desk, sequence)
     if not ok then
         ugcprint('[DeskSearch] request rejected '..tostring(reason))
         UnrealNetwork.CallUnrealRPC(self,self,'ClientDeskSearchRejected',sequence,tostring(reason))
+    end
+end
+
+function PlayerController:ClientDeskRewardReceived(itemId,count)
+    if self==UGCGameSystem.GetLocalPlayerController() then
+        DeskRewardToast.Receive(self,itemId,count)
     end
 end
 

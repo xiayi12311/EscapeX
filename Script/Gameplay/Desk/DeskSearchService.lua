@@ -3,6 +3,7 @@ local Manager=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskSearchManager')
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
 local TeacherSpawner=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskTeacherSpawner')
+local Rewards=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskRewards')
 local Service={}
 
 local function valid(obj)
@@ -11,37 +12,28 @@ end
 
 local function log(text) ugcprint('[DeskSearch] '..text) end
 
-local function clearReward(gm,actor)
-    local pickup=gm.DeskRewardActors and gm.DeskRewardActors[actor]
-    if valid(pickup) then pickup:K2_DestroyActor() end
-    if gm.DeskRewardActors then gm.DeskRewardActors[actor]=nil end
+local function publishProgress(gm, hint, hintUntil)
+    local state=UGCGameSystem.GetGameState()
+    if not valid(state) then
+        log('ERROR: GameState unavailable for classroom progress')
+        return false,'GAME_STATE_UNAVAILABLE'
+    end
+    local count=gm.DeskSearchManager:GetOpenedCount()
+    local previous=state.ClassroomSearchProgress
+    if not hint and previous and previous.Active and previous.Count==count then return true end
+    -- 进度和提示一起复制，后续搜桌不会提前清掉正在显示的提示。
+    state.ClassroomSearchProgress={
+        Active=true,
+        Count=count,
+        Hint=hint or (previous and previous.Hint),
+        HintUntil=hintUntil or (previous and previous.HintUntil),
+    }
+    return true
 end
 
 local function cancelEffect(gm,actor)
     local timer=gm.DeskEffectTimers and gm.DeskEffectTimers[actor]
     if timer then UGCTimerUtility.RemoveLuaTimer(timer); gm.DeskEffectTimers[actor]=nil end
-    clearReward(gm,actor)
-end
-
-local function spawnReward(gm,actor,outcome)
-    if outcome.ItemId==nil then return end
-    local drawer=actor.Drawer
-    if not valid(drawer) then
-        log('ERROR: cannot spawn fixed reward without drawer desk='..tostring(actor.DeskState and actor.DeskState.DeskId))
-        return
-    end
-    -- Spawn in the opened drawer. The pickup wrapper is a replicated world actor,
-    -- so late joiners see the same reward without replaying the desk animation.
-    local location=UGCMathUtility.TransformLocation(
-        drawer:K2_GetComponentToWorld(),Vector.New(0,-18.8,62))
-    local pickup=UGCItemSystemV2.SpawnPickupWrapper(
-        location,outcome.ItemId,outcome.PickupCount or 1)
-    if valid(pickup) then
-        gm.DeskRewardActors[actor]=pickup
-        log('Spawned fixed reward item='..tostring(outcome.ItemId)..' desk='..tostring(actor.DeskState and actor.DeskState.DeskId))
-    else
-        log('ERROR: SpawnPickupWrapper failed item='..tostring(outcome.ItemId))
-    end
 end
 
 local function scheduleEffects(gm,actor,data)
@@ -55,7 +47,9 @@ local function scheduleEffects(gm,actor,data)
         gm.DeskEffectTimers[actor]=nil
         local current=gm.DeskSearchManager:GetSnapshot(data.DeskId)
         if not current or current.ResetVersion~=data.ResetVersion or current.OpenEventId~=data.OpenEventId then return end
-        spawnReward(gm,actor,outcome)
+        if outcome.ItemId then
+            Rewards.Enqueue(gm,data.OpenEventId,outcome.ItemId,outcome.PickupCount or 1)
+        end
         for _,effect in ipairs(outcome.Effects or {}) do
             -- Text feedback is the initial UI/broadcast implementation; audio resources remain configurable work.
             local recipients={}
@@ -82,8 +76,10 @@ local function validate(actor,key,radius)
     if not UGCPlayerStateSystem.IsAlive(key) or UGCPlayerStateSystem.IsExit(key) then
         return false,'PLAYER_DEAD_OR_EXITED'
     end
+    -- 兼容已有课桌的姿态开关，站立、冲刺和蹲姿都能搜索。
     if actor.DeskRequireStanding and pawn.PoseState~=ESTEPoseState.Stand
-        and pawn.PoseState~=ESTEPoseState.Sprint then return false,'NOT_STANDING' end
+        and pawn.PoseState~=ESTEPoseState.Sprint
+        and pawn.PoseState~=ESTEPoseState.Crouch then return false,'NOT_STANDING' end
     if not valid(actor.SearchArea) then return false,'MISSING_SEARCH_AREA' end
     local point=actor.SearchArea:K2_GetComponentLocation()
     local pos=pawn:K2_GetActorLocation()
@@ -93,7 +89,8 @@ local function validate(actor,key,radius)
     return true
 end
 
-local function itemExists(itemId)
+local function itemExists(gm,itemId)
+    if Rewards.HasPending(gm,itemId) then return true end
     local wrappers=UGCItemSystemV2.GetPickupWrapperListByItemID(itemId,true)
     if wrappers and #wrappers>0 then return true end
     for _,pawn in ipairs(UGCGameSystem.GetAllPlayerPawn() or {}) do
@@ -138,15 +135,33 @@ function Service.Get(gm)
     return gm.DeskSearchManager
 end
 
+local function playSearchCompletion(playerKey)
+    local pawn=UGCGameSystem.GetPlayerPawnByPlayerKey(playerKey)
+    if not valid(pawn) then return end
+    local settings=Config.SearchCompletionSkill
+    local class=UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(settings.ClassPath))
+    if not valid(class) then
+        log('ERROR: desk completion skill unavailable '..settings.ClassPath)
+        return
+    end
+    local skill=UGCPersistEffectSystem.GetSkillsByClass(pawn,class)[1]
+    if not valid(skill) then skill=UGCPersistEffectSystem.AddSkillByClass(pawn,class) end
+    if not valid(skill) then
+        log('ERROR: desk completion skill grant failed, key='..tostring(playerKey))
+        return
+    end
+    if not skill:IsActivating() and skill:CanActivateSkill() then skill:ActivateSkill() end
+end
+
 function Service.Setup(gm)
     if not gm:HasAuthority() or gm.DeskSearchManager then return end
     gm.DeskEffectTimers={}
-    gm.DeskRewardActors={}
+    Rewards.Setup(gm)
     gm.DeskSearchManager=Manager.new({
         now=function() return DeskClock.ServerNow(gm) end,
         roll=function(pool) return Config.Roll(pool) end,
         validate=validate,
-        itemExists=itemExists,
+        itemExists=function(itemId) return itemExists(gm,itemId) end,
         log=log,
         emit=function(actor,data,kind,reason)
             if valid(actor) then
@@ -156,6 +171,7 @@ function Service.Setup(gm)
             end
             if kind=='Reset' or kind=='Removed' then cancelEffect(gm,actor)
             elseif kind=='Opened' then
+                publishProgress(gm)
                 TeacherSpawner.OnCompleted(gm,data.CompletedSearchCount)
                 local action=Config.CountTriggers and Config.CountTriggers[data.CompletedSearchCount]
                 if action=='EnableSecondRoute' then
@@ -167,6 +183,7 @@ function Service.Setup(gm)
                     log('Unknown count trigger '..tostring(action))
                 end
                 scheduleEffects(gm,actor,data)
+                playSearchCompletion(data.SearcherPlayerId)
             end
             log(string.format('desk=%s version=%s interaction=%s state=%s event=%s reason=%s count=%d epoch=%d',
                 tostring(data.DeskId),tostring(data.ResetVersion),tostring(data.InteractionId),
@@ -184,8 +201,7 @@ end
 function Service.Shutdown(gm)
     for _,timer in pairs(gm.DeskEffectTimers or {}) do UGCTimerUtility.RemoveLuaTimer(timer) end
     gm.DeskEffectTimers={}
-    for actor in pairs(gm.DeskRewardActors or {}) do clearReward(gm,actor) end
-    gm.DeskRewardActors={}
+    Rewards.Shutdown(gm)
     if gm.DeskSearchTimer then
         UGCTimerUtility.RemoveLuaTimer(gm.DeskSearchTimer)
         gm.DeskSearchTimer=nil
@@ -199,6 +215,7 @@ function Service.Register(gm,actor,id,options)
     if not valid(actor) then return false,'INVALID_DESK' end
     local ok,detail=m:Register(actor,id,options)
     m:FlushEvents()
+    if ok then publishProgress(gm) end
     return ok,detail
 end
 
@@ -240,6 +257,7 @@ function Service.ResetOpenedCount(gm)
     if not m then return false,reason or 'SERVICE_NOT_READY' end
     local previous=m:GetOpenedCount()
     local ok=m:ResetOpenedCount()
+    if ok and next(m.desks) then publishProgress(gm) end
     log(string.format('Count reset from=%d to=%d epoch=%d',previous,m:GetOpenedCount(),m.CounterEpoch))
     return ok
 end
@@ -258,6 +276,41 @@ function Service.ResetAllDesks(gm)
     local ok,detail=m:ResetAllDesks()
     m:FlushEvents()
     return ok,detail
+end
+
+function Service.ShowProgressHint(gm,text)
+    local m,reason=Service.Get(gm)
+    if not m then return false,reason end
+    if not next(m.desks) then return false,'CLASSROOM_UNAVAILABLE' end
+    if type(text)~='string' or text=='' then return false,'INVALID_PROGRESS_HINT' end
+    local now=DeskClock.ServerNow(gm)
+    if not now then return false,'CLOCK_UNAVAILABLE' end
+    return publishProgress(gm,text,now+Config.ClassroomProgress.HintSeconds)
+end
+
+function Service.ApplyCapturePenalty(gm)
+    local m,reason=Service.Get(gm)
+    if not m then return false,reason end
+    local state=UGCGameSystem.GetGameState()
+    if not next(m.desks) or (valid(state) and state.ClassAirWallsRemoved) then return true end
+    local settings=Config.ClassroomProgress
+    local before=m:GetOpenedCount()
+    local after=math.max(0,before-settings.CaptureLoss)
+    assert(m:SetOpenedCount(after),'invalid classroom progress after capture')
+    local hinted,detail=Service.ShowProgressHint(gm,settings.CaptureHint)
+    if not hinted then
+        log('ERROR: capture progress hint unavailable: '..tostring(detail))
+        publishProgress(gm)
+    end
+    local reset,failed=Service.ResetAllDesks(gm)
+    if not reset then
+        for _,desk in ipairs(failed) do
+            log('ERROR: capture shuffle desk='..tostring(desk.DeskId)..' reason='..tostring(desk.Reason))
+        end
+        return false,'DESK_SHUFFLE_FAILED'
+    end
+    log(string.format('Capture shuffled desks, progress %d -> %d',before,after))
+    return true
 end
 
 function Service.Unregister(gm,actor)

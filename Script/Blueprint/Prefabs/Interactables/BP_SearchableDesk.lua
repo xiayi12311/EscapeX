@@ -1,4 +1,5 @@
 ---@class BP_SearchableDesk_C:ActivityBaseActor
+---@field DeskOpenSequence UActorSequenceComponent
 ---@field InteractionAnchor USceneComponent
 ---@field SearchClick UClickActorComponentBase
 ---@field SearchArea USphereComponent

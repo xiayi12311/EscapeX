@@ -2,10 +2,13 @@
 --Edit Below--
 UGCGameSystem.UGCRequire('Script.Common.ue_enum_custom')
 local DeskOutcomeConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
-local UGCGameState = {ClassAirWallsRemoved = false}
+local UGCGameState = {
+    ClassAirWallsRemoved = false,
+    ClassroomSearchProgress = {Active=false,Count=0},
+}
 
 function UGCGameState:GetReplicatedProperties()
-    return 'ClassAirWallsRemoved'
+    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress'
 end
 
 function UGCGameState:OnRep_ClassAirWallsRemoved()

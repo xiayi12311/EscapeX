@@ -58,7 +58,8 @@ local function selectDesk(c)
             if not UE.IsA(actor,c.deskClass) then return nil end
             local s=actor.DeskState
             if actor.DeskRequireStanding and c.pawn.PoseState~=ESTEPoseState.Stand
-                and c.pawn.PoseState~=ESTEPoseState.Sprint then return nil end
+                and c.pawn.PoseState~=ESTEPoseState.Sprint
+                and c.pawn.PoseState~=ESTEPoseState.Crouch then return nil end
             if s and (s.State=='Closed' or (c.hold and c.hold.actor==actor
                 and s.State=='Searching' and s.SearchingPlayerId==c.key)) and valid(actor.SearchArea) then
                 local a=actor.SearchArea:K2_GetComponentLocation()
@@ -102,9 +103,57 @@ local function prepareWidget(c)
     if not ok then log('async widget preparation failed: '..tostring(err)) end
 end
 
+local function updateProgress(c)
+    local display=c.display
+    local s=display.DeskState
+    local hold=c.hold
+    if hold and hold.actor~=display then hold=nil end
+    local active=c.state.active==display and s and s.State=='Searching' and s.SearchingPlayerId==c.key
+    local started=active and s.SearchStartTime or (hold and hold.started)
+    local duration=active and started and s.SearchEndTime and (s.SearchEndTime-started)
+        or (hold and hold.duration)
+    if not started or not duration or duration<=0 then
+        c.progress=nil
+        c.widget:SetProgress(nil)
+        return
+    end
+    local now=DeskClock.ApproxServerNow(c.pawn)
+    if not now then return end
+    local raw=math.max(0,math.min(1,(now-started)/duration))
+    local session=active and (tostring(s.InteractionId)..'/'..tostring(s.ResetVersion)) or nil
+    local p=c.progress
+    if not p or p.actor~=display
+        or (session and p.session and p.session~=session)
+        or (not session and (p.session or p.hold~=hold)) then
+        p={actor=display,hold=hold,visible=raw}
+        c.progress=p
+    end
+    if session and not p.session then
+        p.session=session
+        -- 以确认到达时已经画出的进度为起点，把剩余填充映射到服务端的剩余时长。
+        if hold and p.hold==hold and raw<1 then
+            p.confirmedAt=raw
+            p.visibleAtConfirmation=p.visible
+        end
+    end
+    if p.confirmedAt then
+        local remainingRatio=math.max(0,(raw-p.confirmedAt)/(1-p.confirmedAt))
+        raw=p.visibleAtConfirmation+(1-p.visibleAtConfirmation)*remainingRatio
+    end
+    -- 服务器时钟偏移校正时，读条只向前走。
+    p.visible=math.max(p.visible,raw)
+    c.widget:SetProgress(p.visible)
+end
+
 function M.UpdateAnchor()
     local c=current
-    if not c or not valid(c.widget) or not valid(c.display) then return end
+    if not c or not valid(c.widget) then return end
+    if not valid(c.display) then
+        c.progress=nil
+        c.widget:SetProgress(nil)
+        return
+    end
+    updateProgress(c)
     local anchor=c.display.InteractionAnchor
     if not valid(anchor) then
         if not c.anchorWarned then log('interaction anchor missing'); c.anchorWarned=true end
@@ -149,37 +198,6 @@ function M.Update()
     local s=display.DeskState
     local active=c.state.active==display and s and s.State=='Searching' and s.SearchingPlayerId==c.key
     widget:SetButtonVisible(c.hold~=nil or (not active and c.state:CanRequest()))
-    if active then
-        local duration=(s.SearchEndTime or 0)-(s.SearchStartTime or 0)
-        local now=DeskClock.ApproxServerNow(c.pawn)
-        if now==nil then
-            if not c.clockWarned then
-                c.clockWarned=true
-                log('server time base unavailable; ring stays empty rather than guessing')
-            end
-            widget:SetProgress(nil)
-        elseif duration>0 then
-            local raw=math.max(0,math.min(1,(now-s.SearchStartTime)/duration))
-            -- the client clock estimate steps back when the replicated delta refreshes
-            -- (measured 2026-10-27: 0.649 -> 0.632), which reads as the ring jerking
-            -- backwards, so one search only ever moves forward
-            local sessionKey=tostring(s.InteractionId or '')..'/'..tostring(s.ResetVersion or '')
-            if sessionKey~=c.progressSession then
-                c.progressSession=sessionKey
-                c.progressMax=raw
-            elseif raw<c.progressMax then
-                raw=c.progressMax
-            else
-                c.progressMax=raw
-            end
-            widget:SetProgress(raw)
-        else
-            widget:SetProgress(nil)
-        end
-    elseif c.hold and c.hold.actor==display and c.hold.started and c.hold.duration and c.hold.duration>0 then
-        local now=DeskClock.ApproxServerNow(c.pawn)
-        widget:SetProgress(now and math.max(0,math.min(1,(now-c.hold.started)/c.hold.duration)) or nil)
-    else widget:SetProgress(nil) end
     M.UpdateAnchor()
 end
 

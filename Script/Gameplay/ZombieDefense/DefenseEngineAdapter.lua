@@ -183,6 +183,10 @@ function Adapter.StartVault(actor, plan)
     local facing = {Pitch=0, Yaw=plan.Yaw, Roll=0}
     controller:SetControlRotation(facing)
     if actor:K2_SetActorRotation(facing, false) then
+        -- 窗点标的是脚底，根运动的目标是僵尸胶囊中心。
+        local foot = plan.Window.InsideLanding:K2_GetComponentLocation()
+        local center = {X = foot.X, Y = foot.Y, Z = foot.Z + actor.CapsuleComponent:GetScaledCapsuleHalfHeight()}
+        skill:SetSelectTransform(KismetMathLibrary.MakeTransform(center, facing, {X=1, Y=1, Z=1}))
         skill:ActivateSkill()
         if skill:IsActivating() then return true end
     end
@@ -196,9 +200,11 @@ function Adapter.VaultStatus(actor, plan)
     if not cast or not KismetSystemLibrary.IsValid(actor) or not UGCGenericCharacterSystem.IsAlive(actor) then
         return "Interrupted"
     end
+    -- 进入落点容差后仍让落地动作播完。
+    if cast.Skill:IsActivating() then return "Moving" end
     if nearAnchor(actor, plan.Window.InsideLanding:K2_GetComponentLocation(), plan.LandingRadius,
         plan.FootTolerance) then return "Landed" end
-    return cast.Skill:IsActivating() and "Moving" or "Interrupted"
+    return "Interrupted"
 end
 
 
