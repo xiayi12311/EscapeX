@@ -44,7 +44,11 @@
 ---@field HTCarryOffsetPitch float
 ---@field HTCarryOffsetYaw float
 ---@field HTCarryOffsetRoll float
+---@field HTFootstepSound UAkAudioEvent
+---@field HTFootstepWalkDistance float
+---@field HTFootstepRunDistance float
 --Edit Below--
+local Footsteps = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTFootsteps')
 local TheHeadTeacher = {}
 local destroyEnemyArrow
 
@@ -118,6 +122,7 @@ function TheHeadTeacher:BPDie(KillingDamage, EventInstigator, DamageCauser, Dama
         -- 只有服务端才可以掉落
         self.UGCPresetCommonDropItemComponent:StartDrop(self, EventInstigator, {})
     else
+        Footsteps.End(self)
         destroyEnemyArrow(self)
     end
 end
@@ -224,6 +229,7 @@ function TheHeadTeacher:ReceiveBeginPlay()
         Presentation.Carrier(self, self.HTCaptureState)
     end
     if not self:HasAuthority() then
+        Footsteps.Begin(self)
         createEnemyArrow(self)
     end
 end
@@ -264,6 +270,7 @@ function TheHeadTeacher:ReceiveEndPlay(Reason)
         -- Never leave a player attached to an actor that is going away.
         C.cancel(self, 'MONSTER_DESTROYED')
     else
+        Footsteps.End(self)
         Presentation.End(self)
         destroyEnemyArrow(self)
     end

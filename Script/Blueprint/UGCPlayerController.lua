@@ -6,6 +6,9 @@
 ---@field StartSequenceFreezePlayers bool
 --Edit Below--
 local DeskSearch=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskSearchService')
+local InventoryHUD=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryHUD')
+local InventoryActions=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryActions')
+local InventoryWeapons=UGCGameSystem.UGCRequire('Script.utils.HospitalWeaponBar')
 local DeskRewardToast=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskRewardToast')
 local Capture=UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureService')
 local Focus=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskFocusPresentation')
@@ -31,6 +34,7 @@ local PlayerController={}
 -- Monitor comment for the measured pawn-hook failure).
 function PlayerController:ReceiveBeginPlay()
     PlayerController.SuperClass.ReceiveBeginPlay(self)
+    InventoryHUD.Begin(self)
     Focus.Monitor()
     PushPullFocus.Monitor()
     ZombieStartFocus.Begin(self)
@@ -43,6 +47,8 @@ function PlayerController:ReceiveBeginPlay()
 end
 
 function PlayerController:ReceiveEndPlay(reason)
+    InventoryHUD.End(self)
+    InventoryWeapons.CancelSwitch(self)
     DeskRewardToast.End(self)
     PushPullPresentation.StopMonitor()
     PushPullFocus.StopMonitor()
@@ -61,6 +67,9 @@ end
 -- character state, range and exclusivity on the server.
 function PlayerController:GetAvailableServerRPCs()
     return 'ServerRequestDeskSearch', 'ServerCancelDeskSearch', 'ServerRequestStruggle',
+        'RPC_Server_SelectHospitalWeapon', 'RPC_Server_SelectHospitalItem',
+        'RPC_Server_EquipBackpackSlot', 'RPC_Server_PutItemToPropBarSlot',
+        'RPC_Server_UnEquipBackpackSlot', 'RPC_Server_DropBackpackItem',
         'ServerRPC_StartSequenceFreeze', 'ServerRPC_StartSequenceRestore',
         'ServerRequestPushPull', 'ServerSetPushPullIntent', 'ServerReleasePushPull',
         'ClientPushPullRejected', 'ServerRequestZombieStart', 'ClientZombieStartResult',
@@ -69,6 +78,34 @@ function PlayerController:GetAvailableServerRPCs()
         'RPC_Client_HospitalShopState',
         'ServerRequestZombieBoard', 'ServerCompleteZombieBoard', 'ServerCancelZombieBoard', 'ClientZombieBoardResult',
         'ServerRequestBossBreakShot'
+end
+
+function PlayerController:RPC_Server_SelectHospitalWeapon(itemType,itemId,instanceId)
+    return InventoryActions.SelectWeapon(self,itemType,itemId,instanceId)
+end
+
+function PlayerController:RPC_Server_SelectHospitalItem(itemId,slot)
+    return InventoryActions.SelectItem(self,itemId,slot)
+end
+
+function PlayerController:RPC_Server_EquipBackpackSlot(slot,itemType,itemId,instanceId,swapKey)
+    return InventoryActions.PutInBar(self,slot,itemType,itemId,instanceId,swapKey)
+end
+
+function PlayerController:RPC_Server_PutItemToPropBarSlot(itemType,itemId,instanceId,slot,swapKey)
+    return InventoryActions.PutInBar(self,slot,itemType,itemId,instanceId,swapKey)
+end
+
+function PlayerController:RPC_Server_UnEquipBackpackSlot(slot,key)
+    return InventoryActions.ReturnToBag(self,slot,key)
+end
+
+function PlayerController:RPC_Server_DropBackpackItem(itemType,itemId,instanceId,count)
+    return InventoryActions.Drop(self,itemType,itemId,instanceId,count)
+end
+
+function PlayerController:RPC_Client_PopupTip(text)
+    if self:HasAuthority() then UGCWidgetManagerSystem.ShowTipsUIByServer(text,self) end
 end
 
 function PlayerController:ServerRequestBossBreakShot(point, weapon, shotId, x, y, z, dx, dy, dz, cx, cy, cz)
@@ -132,8 +169,13 @@ function PlayerController:ServerRequestDeskSearch(desk, sequence)
     end
 end
 
+function PlayerController:ClientClassroomSearchCompleted(hasKey)
+    if self==UGCGameSystem.GetLocalPlayerController() then ClassroomHUD.Complete(self,hasKey) end
+end
+
 function PlayerController:ClientDeskRewardReceived(itemId,count)
     if self==UGCGameSystem.GetLocalPlayerController() then
+        ClassroomHUD.ItemReceived(self,itemId)
         DeskRewardToast.Receive(self,itemId,count)
     end
 end

@@ -3,20 +3,21 @@ local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local HUD={}
 local current
 local widgetPath='Asset/UI/WBP_ClassroomSearchHUD.WBP_ClassroomSearchHUD_C'
-local goal=Config.ClassroomProgress.Goal
-local refreshSeconds=0.05
+local settings=Config.ClassroomProgress
+local goal=settings.Goal
+local refreshSeconds=0.02
 
 local function valid(obj)
     return obj~=nil and KismetSystemLibrary.IsValid(obj)
 end
 
-local function update(c)
+local function updateProgress(c)
     local state=UGCGameSystem.GetGameState()
     local progress=valid(state) and state.ClassroomSearchProgress
-    local visible=progress and progress.Active and not state.ClassAirWallsRemoved
+    local visible=progress and progress.Active and not progress.Completed and not state.ClassAirWallsRemoved
         and not valid(c.pc.StartSequencePlayer)
     if visible~=c.visible then
-        c.widget:SetVisibility(visible and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+        c.progressPanel:SetVisibility(visible and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
         c.visible=visible
     end
     if not visible then return end
@@ -41,6 +42,58 @@ local function update(c)
     end
 end
 
+local function updateCompletion(c)
+    local completion=c.pc.ClassroomSearchCompletion
+    if not completion or c.completionEnded then return end
+    local now=KismetSystemLibrary.GetGameTimeInSeconds(c.pc)
+    completion.StartedAt=completion.StartedAt or now
+    local elapsed=now-completion.StartedAt
+    local duration=settings.CompletionDisplaySeconds
+    if elapsed>=duration then
+        c.completionEnded=true
+        c.completionPanel:SetVisibility(ESlateVisibility.Collapsed)
+        return
+    end
+
+    if not c.completionVisible then
+        c.completionVisible=true
+        c.completionPanel:SetRenderOpacity(0)
+        c.completionPanel:SetVisibility(ESlateVisibility.HitTestInvisible)
+    end
+    local fade=math.min(settings.CompletionFadeSeconds,duration/2)
+    local opacity=fade>0 and math.min(1,elapsed/fade,(duration-elapsed)/fade) or 1
+    c.completionPanel:SetRenderOpacity(math.max(0,opacity))
+    if completion.HasKey and not c.keyShown then
+        c.keyShown=true
+        c.keyText:SetVisibility(ESlateVisibility.HitTestInvisible)
+        local path=UGCItemSystemV2.GetItemIconTextureV2(settings.CompletionKeyItemId)
+        if path then
+            UGCObjectUtility.AsyncLoadObjectBySoftPath(path,function(texture)
+                if current~=c or c.completionEnded or not valid(c.keyIcon) or not valid(texture) then return end
+                c.keyIcon:SetBrushFromTexture(texture,false)
+                c.keyIcon:SetVisibility(ESlateVisibility.HitTestInvisible)
+            end,nil)
+        end
+    end
+end
+
+local function update(c)
+    updateProgress(c)
+    updateCompletion(c)
+end
+
+function HUD.Complete(pc,hasKey)
+    if pc.ClassroomSearchCompletion then return end
+    pc.ClassroomSearchCompletion={HasKey=hasKey==true or pc.ClassroomSearchKeyReceived==true}
+    if current and current.pc==pc and valid(current.widget) then update(current) end
+end
+
+function HUD.ItemReceived(pc,itemId)
+    if itemId~=settings.CompletionKeyItemId then return end
+    pc.ClassroomSearchKeyReceived=true
+    if pc.ClassroomSearchCompletion then pc.ClassroomSearchCompletion.HasKey=true end
+end
+
 function HUD.Begin(pc)
     if pc~=UGCGameSystem.GetLocalPlayerController() then return end
     HUD.End()
@@ -57,8 +110,15 @@ function HUD.Begin(pc)
             return
         end
         c.widget=widget
+        ugcprint('[ClassroomSearchHUD] Created')
+        widget:AddToViewport(15)
+        ugcprint('[ClassroomSearchHUD] Attached')
         c.counter=widget:GetWidgetFromName('ProgressCount')
         c.hint=widget:GetWidgetFromName('ProgressHint')
+        c.progressPanel=widget:GetWidgetFromName('PanelLayout')
+        c.completionPanel=widget:GetWidgetFromName('CompletionPanel')
+        c.keyText=widget:GetWidgetFromName('CompletionKeyText')
+        c.keyIcon=widget:GetWidgetFromName('CompletionKeyIcon')
         local row=widget:GetWidgetFromName('SegmentRow')
         if valid(row) and row:GetChildrenCount()==goal then
             for i=1,goal do
@@ -66,16 +126,19 @@ function HUD.Begin(pc)
                 if not valid(c.segments[i]) then break end
             end
         end
-        if not (valid(c.counter) and valid(c.hint) and #c.segments==goal and valid(c.segments[goal])) then
+        if not (valid(c.counter) and valid(c.hint) and valid(c.progressPanel) and #c.segments==goal
+            and valid(c.segments[goal]) and valid(c.completionPanel) and valid(c.keyText) and valid(c.keyIcon)) then
             ugcprint('[ClassroomSearchHUD] missing progress controls or segment count mismatch')
             HUD.End(pc)
             return
         end
+        ugcprint('[ClassroomSearchHUD] Progress controls bound')
         c.defaultHint=c.hint:GetText()
         c.hintText=c.defaultHint
         c.visible=false
-        widget:SetVisibility(ESlateVisibility.Collapsed)
-        widget:AddToViewport(15)
+        c.progressPanel:SetVisibility(ESlateVisibility.Collapsed)
+        c.completionPanel:SetVisibility(ESlateVisibility.Collapsed)
+        widget:SetVisibility(ESlateVisibility.HitTestInvisible)
         update(c)
         c.timer=UGCTimerUtility.CreateLuaTimer(refreshSeconds,function() update(c) end,true,'EscapeX.ClassroomSearchHUD')
     end)

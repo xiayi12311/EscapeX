@@ -107,7 +107,7 @@ function P.Apply(a,s)
     end
     a.DeskVisualSignature=signature; a.DeskVisualVersion=version; a.DeskVisualRevision=s.Revision or 0
     local outcome=Config.Outcomes[s.FinalOutcomeId]
-    a.DeskContentItemBacked=outcome and outcome.ItemId~=nil or false
+    a.DeskContentItemBacked=outcome and (outcome.ItemId~=nil or outcome.HideContent==true) or false
     if outcome and not a.DeskContentItemBacked and outcome.ContentScale and valid(a.DeskContent) then
         a.DeskContent:SetRelativeScale3D(outcome.ContentScale)
         a.DeskContentHeight=outcome.ContentScale.Z

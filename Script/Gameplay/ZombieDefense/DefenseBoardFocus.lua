@@ -90,7 +90,7 @@ function M.Update()
     end
     local holding = hold and not hold.finished
     local canInstall = status and status.Available
-        and UGCBackPackSystem.GetItemCount(pawn, Catalog.BoardItemId) > 0
+        and UGCBackpackSystemV2.GetItemCountV2(pawn, Catalog.BoardItemId) > 0
     local target = (holding or canInstall) and found or nil
     if target ~= c.target then
         clear(c)

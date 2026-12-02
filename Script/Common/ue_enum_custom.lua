@@ -2,6 +2,13 @@
 
 -- sorted by enum name asc 
 
+---@enum Enum_MainWeaponAffixType
+Enum_MainWeaponAffixType = { 
+    Equip = 0,
+    Hand = 1,
+}; 
+
+
 ---@enum Enum_YXHospitalBaseType
 Enum_YXHospitalBaseType = { 
     Machine = 0,

@@ -1,6 +1,7 @@
 -- 先校验/快照全部发货内容，失败恢复全部，成功后才记一次购买。
 local Delivery = {}
 local Rules = UGCGameSystem.UGCRequire("Script.utils.HospitalShopRandom")
+local Inventory = UGCGameSystem.UGCRequire("Script.Gameplay.Inventory.Inventory")
 
 function Delivery.Copy(Value)
     if type(Value) ~= "table" then return Value end
@@ -43,33 +44,20 @@ function Delivery.BuildPlan(Data, PackageIndex)
     return Items
 end
 
-local function Inventory(Pawn, ItemID)
-    local Result = {}
-    local Items = assert(UGCBackPackSystem.GetAllItemData(Pawn), "native backpack unavailable")
-    for _, Item in pairs(Items) do
-        if Item.ItemID == ItemID then
-            assert(Item.InstanceID and Item.InstanceID ~= 0 and Rules.IsInteger(Item.Count, 1),
-                "invalid native item instance")
-            Result[Item.InstanceID] = Item.Count
-        end
-    end
-    return Result
-end
-
 function Delivery.Snapshot(Pawn, Plan)
-    assert(UGCBackPackSystem.GetBackpackComponent(Pawn), "native backpack unavailable")
+    assert(Inventory.GetComponent(Pawn), "V2 backpack unavailable")
     local Before = {}
     for _, Item in ipairs(Plan) do
-        if not Before[Item.ItemID] then Before[Item.ItemID] = Inventory(Pawn, Item.ItemID) end
+        if not Before[Item.ItemID] then Before[Item.ItemID] = Inventory.Snapshot(Pawn, Item.ItemID) end
     end
     return Before
 end
 
 function Delivery.Give(Pawn, Plan)
     for _, Item in ipairs(Plan) do
-        local Count = UGCBackPackSystem.GetItemCount(Pawn, Item.ItemID)
-        local Added = UGCBackPackSystem.AddItem(Pawn, Item.ItemID, Item.ItemNum)
-        assert(Added and UGCBackPackSystem.GetItemCount(Pawn, Item.ItemID) == Count + Item.ItemNum,
+        local Count = Inventory.Count(Pawn, Item.ItemID)
+        local Added = Inventory.Grant(Pawn, Item.ItemID, Item.ItemNum)
+        assert(Added == Item.ItemNum and Inventory.Count(Pawn, Item.ItemID) == Count + Item.ItemNum,
             "native delivery incomplete: " .. tostring(Item.ItemID))
     end
 end
@@ -77,13 +65,13 @@ end
 function Delivery.Rollback(Pawn, Before)
     local Restored = true
     for ItemID, Original in pairs(Before) do
-        for InstanceID, Count in pairs(Inventory(Pawn, ItemID)) do
+        for InstanceID, Count in pairs(Inventory.Snapshot(Pawn, ItemID)) do
             local Added = Count - (Original[InstanceID] or 0)
-            if Added > 0 and not UGCBackPackSystem.DropItemByInstanceID(Pawn, InstanceID, Added, true) then
+            if Added > 0 and not Inventory.RemoveInstance(Pawn, ItemID, InstanceID, Added) then
                 Restored = false
             end
         end
-        local Current = Inventory(Pawn, ItemID)
+        local Current = Inventory.Snapshot(Pawn, ItemID)
         for InstanceID, Count in pairs(Original) do
             if Current[InstanceID] ~= Count then Restored = false end
         end

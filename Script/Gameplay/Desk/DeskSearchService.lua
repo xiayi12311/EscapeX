@@ -5,6 +5,7 @@ local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock'
 local TeacherSpawner=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskTeacherSpawner')
 local Rewards=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskRewards')
 local Service={}
+local Inventory=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.Inventory')
 
 local function valid(obj)
     return obj~=nil and KismetSystemLibrary.IsValid(obj)
@@ -19,12 +20,14 @@ local function publishProgress(gm, hint, hintUntil)
         return false,'GAME_STATE_UNAVAILABLE'
     end
     local count=gm.DeskSearchManager:GetOpenedCount()
+    local completed=gm.DeskSearchManager.ClassroomCompleted==true
     local previous=state.ClassroomSearchProgress
-    if not hint and previous and previous.Active and previous.Count==count then return true end
+    if not hint and previous and previous.Active and previous.Count==count and previous.Completed==completed then return true end
     -- 进度和提示一起复制，后续搜桌不会提前清掉正在显示的提示。
     state.ClassroomSearchProgress={
         Active=true,
         Count=count,
+        Completed=completed,
         Hint=hint or (previous and previous.Hint),
         HintUntil=hintUntil or (previous and previous.HintUntil),
     }
@@ -94,7 +97,7 @@ local function itemExists(gm,itemId)
     local wrappers=UGCItemSystemV2.GetPickupWrapperListByItemID(itemId,true)
     if wrappers and #wrappers>0 then return true end
     for _,pawn in ipairs(UGCGameSystem.GetAllPlayerPawn() or {}) do
-        local count=UGCBackPackSystem.GetItemCount(pawn,itemId)
+        local count=Inventory.Count(pawn,itemId)
         if type(count)=='number' and count>0 then return true end
     end
     return false
@@ -133,6 +136,26 @@ end
 function Service.Get(gm)
     if not valid(gm) or not gm:HasAuthority() then return nil,'SERVER_ONLY' end
     return gm.DeskSearchManager
+end
+
+local function finishClassroom(gm,data)
+    TeacherSpawner.BeginReturn(gm,function()
+        removeTaggedActors(gm,Config.TaggedActorRemovals.RemoveClassAirWalls)
+    end)
+    local settings=Config.ClassroomProgress
+    for _,reward in ipairs(settings.CompletionRewards) do
+        Rewards.Enqueue(gm,data.OpenEventId..':'..reward.ItemId,reward.ItemId,reward.Count)
+    end
+    for _,pc in pairs(UGCGameSystem.GetAllPlayerController(false) or {}) do
+        if valid(pc) then
+            local key=UGCGameSystem.GetPlayerKeyByPlayerController(pc)
+            if key and key>=0 and not UGCPlayerStateSystem.IsExit(key) then
+                local pawn=UGCGameSystem.GetPlayerPawnByPlayerKey(key)
+                local hasKey=valid(pawn) and Inventory.Count(pawn,settings.CompletionKeyItemId)>0
+                UnrealNetwork.CallUnrealRPC(pc,pc,'ClientClassroomSearchCompleted',hasKey)
+            end
+        end
+    end
 end
 
 local function playSearchCompletion(playerKey)
@@ -176,13 +199,14 @@ function Service.Setup(gm)
                 local action=Config.CountTriggers and Config.CountTriggers[data.CompletedSearchCount]
                 if action=='EnableSecondRoute' then
                     TeacherSpawner.OnRouteMilestone(gm)
-                elseif action and Config.TaggedActorRemovals
-                    and Config.TaggedActorRemovals[action] then
-                    removeTaggedActors(gm,Config.TaggedActorRemovals[action])
                 elseif action then
                     log('Unknown count trigger '..tostring(action))
                 end
-                scheduleEffects(gm,actor,data)
+                if data.CompletedSearchCount==Config.ClassroomProgress.Goal then
+                    finishClassroom(gm,data)
+                else
+                    scheduleEffects(gm,actor,data)
+                end
                 playSearchCompletion(data.SearcherPlayerId)
             end
             log(string.format('desk=%s version=%s interaction=%s state=%s event=%s reason=%s count=%d epoch=%d',
@@ -194,6 +218,7 @@ function Service.Setup(gm)
     gm.DeskSearchTimer=UGCTimerUtility.CreateLuaTimer(0.1,function()
         if not valid(gm) or not gm.DeskSearchManager then return end
         gm.DeskSearchManager:Update()
+        TeacherSpawner.UpdateReturn(gm)
     end,true,'EscapeX.DeskSearch.Update')
     log('Server service initialized')
 end
@@ -292,7 +317,7 @@ function Service.ApplyCapturePenalty(gm)
     local m,reason=Service.Get(gm)
     if not m then return false,reason end
     local state=UGCGameSystem.GetGameState()
-    if not next(m.desks) or (valid(state) and state.ClassAirWallsRemoved) then return true end
+    if m.ClassroomCompleted or not next(m.desks) or (valid(state) and state.ClassAirWallsRemoved) then return true end
     local settings=Config.ClassroomProgress
     local before=m:GetOpenedCount()
     local after=math.max(0,before-settings.CaptureLoss)

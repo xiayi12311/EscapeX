@@ -1,5 +1,6 @@
 -- 课桌奖励按玩家保存到本局结束，背包有空位时补发剩余数量。
 local Rewards={RetrySeconds=1}
+local Inventory=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.Inventory')
 local function valid(object) return object~=nil and KismetSystemLibrary.IsValid(object) end
 
 function Rewards.Setup(gm)
@@ -21,15 +22,15 @@ local function deliver(queue,key)
     local pc=UGCGameSystem.GetPlayerControllerByPlayerKey(key)
     if not valid(pc) or UGCPlayerStateSystem.IsExit(key) or not UGCPlayerStateSystem.IsAlive(key) then return end
     local pawn=UGCGameSystem.GetPlayerPawnByPlayerKey(key)
-    if not valid(pawn) or not valid(UGCBackPackSystem.GetBackpackComponent(pawn)) then return end
+    if not valid(pawn) or not Inventory.GetComponent(pawn) then return end
 
     local i=1
     while i<=#queue do
         local reward=queue[i]
         local itemId=reward.ItemId
-        local before=UGCBackPackSystem.GetItemCount(pawn,itemId)
-        UGCBackPackSystem.AddItem(pawn,itemId,reward.Remaining)
-        local after=UGCBackPackSystem.GetItemCount(pawn,itemId)
+        local before=Inventory.Count(pawn,itemId)
+        Inventory.Grant(pawn,itemId,reward.Remaining)
+        local after=Inventory.Count(pawn,itemId)
         local added=math.max(0,math.min(reward.Remaining,after-before))
         reward.Remaining=reward.Remaining-added
         if reward.Remaining==0 then

@@ -1,4 +1,5 @@
 local Inventory = {}
+local Backpack = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.Inventory')
 local CapacityBonus = 100000
 local WeaponCheckSeconds = 0.1
 
@@ -27,7 +28,7 @@ local function returnConsumed(pawn, _, _, defineId, count)
     if not pawn.EscapeXGMFreeSupplies or not defineId or count <= 0 then return end
     local id = defineId.TypeSpecificID
     UGCTimerUtility.CreateLuaTimer(0.01, function()
-        if valid(pawn) and not UGCBackPackSystem.AddItem(pawn, id, count) then
+        if valid(pawn) and Backpack.Grant(pawn, id, count) ~= count then
             ugcprint('[EscapeX GM] Could not return consumed item '..tostring(id))
         end
     end, false)
@@ -67,23 +68,26 @@ end
 
 function Inventory.SetCapacityBonus(pawn, enable, controller)
     if enable == (pawn.EscapeXGMCapacityBonus ~= nil) then return true end
-    local manager = controller.CheatManager
-    if not valid(manager) or not manager.GMSetBackpackCapacity then
-        ugcprint('[EscapeX GM] Native backpack capacity command is unavailable')
+    local state = UGCGameSystem.GetPlayerStateByPlayerController(controller)
+    if not valid(state) or not Backpack.GetComponent(controller) then
+        ugcprint('[EscapeX GM] V2 backpack is unavailable')
         return false
     end
 
-    local before = UGCBackPackSystem.GetMaxCapacity(pawn)
-    if type(before) ~= 'number' then return false end
-    local bonus = enable and CapacityBonus or -pawn.EscapeXGMCapacityBonus
-    local expected = before + bonus
-    manager:GMSetBackpackCapacity(expected)
-    local actual = UGCBackPackSystem.GetMaxCapacity(pawn)
-    if type(actual) ~= 'number' or math.abs(actual - expected) > 0.01 then
-        if actual ~= before then manager:GMSetBackpackCapacity(before) end
-        ugcprint('[EscapeX GM] Backpack capacity did not update')
+    local pack = UGCBackpackSystemV2
+    local before = pack.GetCellCapacity(controller)
+    local amount = enable and CapacityBonus or pawn.EscapeXGMCapacityBonus
+    if not enable and pack.GetCellItemCount(controller) > state.MaxBackpackCount - amount then
+        ugcprint('[EscapeX GM] Reduce carried items before restoring V2 capacity')
         return false
     end
+    local change = enable and pack.AddMaxCellCapacity or pack.RemoveMaxCellCapacity
+    local delta = enable and amount or -amount
+    if not change(controller, amount) or pack.GetCellCapacity(controller) ~= before + delta then
+        ugcprint('[EscapeX GM] V2 backpack capacity did not update')
+        return false
+    end
+    state:SetMaxBackpackCount(state.MaxBackpackCount + delta)
     pawn.EscapeXGMCapacityBonus = enable and bonus or nil
     return true
 end

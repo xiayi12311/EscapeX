@@ -64,6 +64,7 @@ function Manager:release(d)
 end
 
 function Manager:StartSearch(id,player)
+    if self.ClassroomCompleted then return false,'CLASSROOM_COMPLETE' end
     local d=self.desks[id]
     if not d then return false,'UNKNOWN_DESK' end
     if player==nil then return false,'INVALID_PLAYER' end
@@ -110,6 +111,11 @@ function Manager:CompleteSearch(id,version,interaction)
     if not now then return false,'CLOCK_UNAVAILABLE' end
     if now<d.endTime then return false,'TOO_EARLY' end
     local nextCount=self.TotalOpenedCount+1
+    local progress=self.config.ClassroomProgress
+    if progress and nextCount>=progress.Goal then
+        nextCount=progress.Goal
+        self.ClassroomCompleted=true
+    end
     local fixed=self.config.FixedSearchOutcomes or {}
     local fixedOutcome=fixed[nextCount]
     local fixedConfig=fixedOutcome and (self.config.Outcomes or {})[fixedOutcome]
@@ -124,6 +130,14 @@ function Manager:CompleteSearch(id,version,interaction)
     d.state='Opening'; self.TotalOpenedCount=nextCount; d.completedCount=nextCount
     self:release(d)
     self:publish(d,'Opened')
+    if self.ClassroomCompleted then
+        -- 两张课桌同轮读条结束时，只有先完成的一张触发结算。
+        for otherId,other in pairs(self.desks) do
+            if other.state=='Searching' then
+                self:CancelSearch(otherId,other.version,other.interaction,'CLASSROOM_COMPLETE')
+            end
+        end
+    end
     return true,d.outcome,nextCount
 end
 
@@ -149,6 +163,7 @@ function Manager:GetSnapshot(id)
 end
 
 function Manager:SetOpenedCount(count)
+    if self.ClassroomCompleted then return false end
     if type(count) ~= 'number' or count < 0 or count > 2147483646 or count ~= math.floor(count) then
         return false
     end

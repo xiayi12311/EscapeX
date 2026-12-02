@@ -1,9 +1,10 @@
 ---@class WBP_ClassroomSearchHUD_C:UUserWidget
+---@field CompletionBackground UImage
+---@field CompletionDivider UImage
+---@field CompletionKeyIcon UImage
 ---@field HeaderDivider UImage
 ---@field PanelBackground UImage
 ---@field SegmentFill_10 UImage
----@field SegmentFill_11 UImage
----@field SegmentFill_12 UImage
 ---@field SegmentFill_01 UImage
 ---@field SegmentFill_02 UImage
 ---@field SegmentFill_03 UImage
@@ -14,8 +15,6 @@
 ---@field SegmentFill_08 UImage
 ---@field SegmentFill_09 UImage
 ---@field SegmentTrack_10 UImage
----@field SegmentTrack_11 UImage
----@field SegmentTrack_12 UImage
 ---@field SegmentTrack_01 UImage
 ---@field SegmentTrack_02 UImage
 ---@field SegmentTrack_03 UImage

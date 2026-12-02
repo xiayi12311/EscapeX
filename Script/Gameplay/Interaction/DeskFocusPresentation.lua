@@ -44,6 +44,8 @@ local function cameraRay(c)
 end
 
 local function selectDesk(c)
+    local gameState=UGCGameSystem.GetGameState()
+    if valid(gameState) and gameState.ClassroomSearchProgress and gameState.ClassroomSearchProgress.Completed then return nil end
     local cam,endpos=cameraRay(c)
     if not cam then return nil end
     local pc=c.controller

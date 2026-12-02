@@ -442,7 +442,7 @@ function Service:InstallBoard(encounterId, pointId, playerKey, requestedActor)
     if not window or (requestedActor and requestedActor ~= window.Actor) then return false, 'UNKNOWN_WINDOW' end
     local pawn = Engine.InstallEligible(self.Context, playerKey, window.Actor, barricade:Range(pointId))
     if not pawn then return false, 'INSTALLER_INELIGIBLE' end
-    if UGCBackPackSystem.GetItemCount(pawn, self.Catalog.BoardItemId) < 1 then
+    if UGCBackpackSystemV2.GetItemCountV2(pawn, self.Catalog.BoardItemId) < 1 then
         return false, 'BOARD_ITEM_REQUIRED'
     end
     for _, other in pairs(self.Barricades) do
@@ -466,13 +466,9 @@ function Service:CompleteBoard(encounterId, pointId, playerKey, requestedActor)
     end
     local ok, result = barricade:CompleteInstall(pointId, playerKey, function()
         local itemId = self.Catalog.BoardItemId
-        if pawn.EscapeXGMFreeSupplies then return UGCBackPackSystem.GetItemCount(pawn, itemId) > 0 end
-        for _, item in pairs(UGCBackPackSystem.GetAllItemData(pawn)) do
-            if item.ItemID == itemId and item.Count > 0 then
-                return UGCBackPackSystem.DropItemByInstanceID(pawn, item.InstanceID, 1, true)
-            end
-        end
-        return false
+        if pawn.EscapeXGMFreeSupplies then return UGCBackpackSystemV2.GetItemCountV2(pawn, itemId) > 0 end
+        local Inventory = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.Inventory')
+        return Inventory.RemoveOne(pawn, itemId)
     end)
     if ok then
         publishBoardSlots(window)

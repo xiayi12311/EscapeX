@@ -1,4 +1,8 @@
+---@class UGCPlayerPawn_C:BP_UGCPlayerPawn_C
+---@field CurrentPropMesh UStaticMeshComponent
+--Edit Below--
 local Flight = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMFlight')
+local InventoryConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryConfig')
 local UGCPlayerPawn = {EscapeXGMFlight = false}
 
 function UGCPlayerPawn:ReceiveBeginPlay()
@@ -7,6 +11,43 @@ function UGCPlayerPawn:ReceiveBeginPlay()
     UGCPlayerPawn.SuperClass.ReceiveBeginPlay(self)
     local Loadout = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestLoadout')
     Loadout.Schedule(self)
+    if not UGCGameSystem.IsServer() then
+        local state = UGCGameSystem.GetPlayerStateByPlayerPawn(self)
+        if state and UE.IsValid(state) then self:SetCurrentProp(state.CurrentHeldItemID) end
+    end
+end
+
+function UGCPlayerPawn:SetCurrentProp(itemId)
+    if UGCGameSystem.IsServer() then return end
+    local component = self.CurrentPropMesh
+    if not (component and UE.IsValid(component)) then
+        ugcprint('[SchoolInventory] pawn display component unavailable')
+        return
+    end
+    -- 快速换道具时只应用最近一次异步加载。
+    self.HeldItemVisualRevision = (self.HeldItemVisualRevision or 0) + 1
+    local revision = self.HeldItemVisualRevision
+    component:SetStaticMesh(nil)
+    if not itemId or itemId <= 0 then return end
+    local path = UGCItemSystemV2.GetPickupWrapperMeshPathV2(itemId)
+    if type(path) ~= 'string' or path == '' then return end
+    UGCObjectUtility.AsyncLoadObject(path, function(mesh)
+        if not UE.IsValid(self) or revision ~= self.HeldItemVisualRevision or not UE.IsValid(component) then return end
+        if not (mesh and UE.IsValid(mesh)) then
+            ugcprint('[SchoolInventory] held item mesh unavailable for '..tostring(itemId))
+            return
+        end
+        local camera = UGCGameSystem.GetLocalPlayerPawn() == self and self:GetActiveCamera()
+        local onCamera = camera and UE.IsValid(camera)
+        local parent = onCamera and camera or self.RootComponent
+        if not parent or not component:K2_AttachToComponent(parent,'',2,2,0,false) then
+            ugcprint('[SchoolInventory] could not attach held item '..tostring(itemId))
+            return
+        end
+        local offset = onCamera and InventoryConfig.HeldItemViewOffset or InventoryConfig.HeldItemBodyOffset
+        component:K2_SetRelativeLocation(offset,false,{},true)
+        component:SetStaticMesh(mesh)
+    end)
 end
 
 function UGCPlayerPawn:ReceiveEndPlay(Reason)

@@ -18,7 +18,8 @@ local function IsSellable(Row, Packages)
     local OK, Plan = pcall(Delivery.BuildPlan, Row, Packages)
     if not OK then return false end
     for _, Item in ipairs(Plan) do
-        if not UGCItemSystem.GetItemData(Item.ItemID) then
+        local name = UGCItemSystemV2.GetItemNameV2(Item.ItemID)
+        if not name or name == '' then
             return false
         end
     end

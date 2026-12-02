@@ -2,6 +2,7 @@
 --Edit Below--
 UGCGameSystem.UGCRequire('Script.Common.ue_enum_custom')
 local DeskOutcomeConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
+local InventoryPickup = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryPickup')
 local UGCGameState = {
     ClassAirWallsRemoved = false,
     ClassroomSearchProgress = {Active=false,Count=0},
@@ -27,11 +28,13 @@ end
 function UGCGameState:ReceiveBeginPlay()
 	self.IsOpenShovelAbility = true
 	self.SuperClass.ReceiveBeginPlay(self)
+    InventoryPickup.Bind(self)
 end
 -- function UGCGameState:ReceiveTick(DeltaTime)
 
 -- end
--- function UGCGameState:ReceiveEndPlay()
- 
--- end
+function UGCGameState:ReceiveEndPlay(reason)
+    InventoryPickup.Clear(self)
+    self.SuperClass.ReceiveEndPlay(self,reason)
+end
 return UGCGameState;
