@@ -5,6 +5,8 @@
 local Camera = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureCamera')
 local StruggleUI = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.StrugglePresentation')
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureConfig')
+local ClassroomHUD = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.ClassroomSearchHUD')
+local Focus = UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskFocusPresentation')
 local P = {}
 
 local LOG = '[HTCapture]'
@@ -270,6 +272,8 @@ end
 function P.Bind(actor, state)
     if not valid(actor) then return end
     if not accepts(actor, state) then return end
+    Focus.PostChanged(actor,state)
+    ClassroomHUD.SetBoundPost(actor,wants(state,'Imprisoned'))
     StruggleUI.Update(actor, state)
     if wants(state, {'Imprisoned'}) then
         Camera.Start(actor, 'bind')
@@ -283,6 +287,8 @@ function P.Bind(actor, state)
 end
 
 function P.End(actor)
+    Focus.PostChanged(actor,nil)
+    ClassroomHUD.SetBoundPost(actor,false)
     StruggleUI.End(actor)
     Camera.Stop(actor)
     stopCarryAnimation(actor)

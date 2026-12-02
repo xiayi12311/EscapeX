@@ -17,7 +17,7 @@ C.Defaults = {
     StruggleDecayPerSecond = 0.05, -- fraction of the full progress bar per second
     StruggleUISetupDelay = 0.05, -- create the Slate tree after the async-load callback
     StruggleUIRefreshInterval = 0.05,
-    RescueDuration = 3,
+    RescueDuration = 2,
     RescueRadius = 220,
     -- Height compensation for the bind point, whose own RelativeLocation cannot be
     -- authored through the editor scripting layer.

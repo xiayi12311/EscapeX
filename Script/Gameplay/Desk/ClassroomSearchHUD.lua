@@ -2,6 +2,7 @@ local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock'
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local HUD={}
 local current
+local boundPost
 local widgetPath='Asset/UI/WBP_ClassroomSearchHUD.WBP_ClassroomSearchHUD_C'
 local settings=Config.ClassroomProgress
 local goal=settings.Goal
@@ -14,16 +15,16 @@ end
 local function updateProgress(c)
     local state=UGCGameSystem.GetGameState()
     local progress=valid(state) and state.ClassroomSearchProgress
-    local playerState=UGCGameSystem.GetLocalPlayerState()
-    local visible=valid(playerState) and playerState.HasSearchedClassroomDesk and progress and progress.Active and not progress.Completed and not state.ClassAirWallsRemoved
-        and not valid(c.pc.StartSequencePlayer)
+    local bound=valid(boundPost)
+    local visible=(bound or (progress and progress.Active and progress.Started and not progress.Completed
+        and not state.ClassAirWallsRemoved)) and not valid(c.pc.StartSequencePlayer)
     if visible~=c.visible then
         c.progressPanel:SetVisibility(visible and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
         c.visible=visible
     end
     if not visible then return end
 
-    local count=math.min(progress.Count,goal)
+    local count=progress and math.min(progress.Count,goal) or 0
     if c.count~=count then
         c.count=count
         c.counter:SetText(string.format('%d / %d',count,goal))
@@ -33,9 +34,21 @@ local function updateProgress(c)
     end
 
     local hint=c.defaultHint
-    if progress.HintUntil then
+    local opacity=1
+    if bound then
+        hint=settings.BoundHint
+    elseif progress and progress.HintUntil then
         local now=DeskClock.ApproxServerNow(c.pc)
-        if now and now<progress.HintUntil then hint=progress.Hint end
+        if now and now<progress.HintUntil then
+            local remaining=progress.HintUntil-now
+            hint=progress.Hint
+            opacity=math.max(0,math.min(1,remaining/settings.HintFadeSeconds,
+                (settings.HintSeconds-remaining)/settings.HintFadeSeconds))
+        end
+    end
+    if opacity~=c.hintOpacity then
+        c.hint:SetRenderOpacity(opacity)
+        c.hintOpacity=opacity
     end
     if hint~=c.hintText then
         c.hint:SetText(hint)
@@ -81,6 +94,10 @@ end
 local function update(c)
     updateProgress(c)
     updateCompletion(c)
+end
+
+function HUD.SetBoundPost(post,bound)
+    if bound then boundPost=post elseif boundPost==post then boundPost=nil end
 end
 
 function HUD.Complete(pc,hasKey)

@@ -26,6 +26,7 @@ local function publishProgress(gm, hint, hintUntil)
     -- 进度和提示一起复制，后续搜桌不会提前清掉正在显示的提示。
     state.ClassroomSearchProgress={
         Active=true,
+        Started=count>0 or (previous and previous.Started==true) or false,
         Count=count,
         Completed=completed,
         Hint=hint or (previous and previous.Hint),
@@ -63,7 +64,7 @@ local function scheduleEffects(gm,actor,data)
             end
             if effect.Text then
                 for _,pc in pairs(recipients) do
-                    if valid(pc) then UGCWidgetManagerSystem.ShowTipsUIByServer(effect.Text,pc) end
+                    if valid(pc) then pc:RPC_Client_PopupTip(effect.Text) end
                 end
             end
         end
@@ -194,11 +195,6 @@ function Service.Setup(gm)
             end
             if kind=='Reset' or kind=='Removed' then cancelEffect(gm,actor)
             elseif kind=='Opened' then
-                local searcher=UGCGameSystem.GetPlayerStateByPlayerKey(data.SearcherPlayerId)
-                if valid(searcher) and not searcher.HasSearchedClassroomDesk then
-                    searcher.HasSearchedClassroomDesk=true
-                    searcher:ForceNetUpdate()
-                end
                 publishProgress(gm)
                 TeacherSpawner.OnCompleted(gm,data.CompletedSearchCount)
                 local action=Config.CountTriggers and Config.CountTriggers[data.CompletedSearchCount]

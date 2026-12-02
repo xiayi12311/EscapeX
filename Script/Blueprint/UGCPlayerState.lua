@@ -3,7 +3,6 @@
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryConfig')
 local Weapons = UGCGameSystem.UGCRequire('Script.utils.HospitalWeaponBar')
 local State = {
-    HasSearchedClassroomDesk = false,
     MaxBackpackCount = Config.BackpackCells,
     MaxPropBarCount = Config.PropBarCells,
     CurrentHeldItemID = -1,
@@ -22,7 +21,7 @@ function State:ReceiveBeginPlay()
 end
 
 function State:GetReplicatedProperties()
-    return 'HasSearchedClassroomDesk', 'MaxBackpackCount', 'MaxPropBarCount', 'CurrentHeldItemID', 'HospitalHandSelection'
+    return 'MaxBackpackCount', 'MaxPropBarCount', 'CurrentHeldItemID', 'HospitalHandSelection'
 end
 
 function State:OnRep_MaxBackpackCount()

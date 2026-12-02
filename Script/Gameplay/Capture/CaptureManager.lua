@@ -446,8 +446,8 @@ function Manager:Update()
                 end
                 if s.rescuer and s.post then
                     local ok, why = self.deps.validateRescuer(s.post, s.rescuer, s.rescueRadius)
-                    if not ok then
-                        self:CancelRescue(s.player, why or 'RESCUER_LEFT')
+                    if not ok or self:IsBusy(s.rescuer) then
+                        self:CancelRescue(s.player, why or 'RESCUER_UNAVAILABLE')
                     elseif now >= s.rescueEndsAt then
                         self:Release(id, 'RESCUED')
                     end

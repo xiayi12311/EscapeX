@@ -6,6 +6,7 @@ local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock'
 local M={}
 local current=nil
 local holdSequence=0
+local occupiedPosts=setmetatable({},{__mode="k"})
 -- Ownership: the player controller lives for the whole local session while pawns come and
 -- go, so a controller-side watch loop decides when the layer runs. Hooking the pawn's
 -- ReceiveBeginPlay alone was measured to fail (PIE 2026-10-27: the first pawn started a
@@ -21,7 +22,11 @@ local function cancelHold(c)
     if not hold then return end
     c.hold=nil
     if valid(c.controller) and valid(hold.actor) then
-        UnrealNetwork.CallUnrealRPC(c.controller,c.controller,'ServerCancelDeskSearch',hold.actor,hold.sequence)
+        if hold.rescueId then
+            UnrealNetwork.CallUnrealRPC(c.controller,c.controller,'ServerCancelRescue',hold.actor,hold.rescueId,hold.sequence)
+        else
+            UnrealNetwork.CallUnrealRPC(c.controller,c.controller,'ServerCancelDeskSearch',hold.actor,hold.sequence)
+        end
     end
 end
 local function outline(actor,on)
@@ -76,6 +81,40 @@ local function selectDesk(c)
     return nil
 end
 
+-- 救援沿用柱位的距离判定和课桌按钮；目标是队友，不投射中心点。
+function M.PostChanged(post,state)
+    occupiedPosts[post]=(state and state.State=='Imprisoned') and state or nil
+    local c=current
+    local h=c and c.hold
+    if h and h.actor==post and h.rescueId then
+        if not state or state.State~='Imprisoned' or state.SessionId~=h.rescueId then
+            c.hold=nil
+        elseif state.RescuerKey==c.key then
+            h.confirmed=true
+        elseif h.confirmed then
+            cancelHold(c)
+        end
+    end
+end
+
+local function nearbyPrisoner(c)
+    local nearest,best
+    local pos=c.pawn:K2_GetActorLocation()
+    for post,s in pairs(occupiedPosts) do
+        if valid(post) and valid(post.BindPoint) then
+            if s.PlayerKey==c.key then return nil end
+            if not s.RescuerKey or s.RescuerKey==c.key then
+                local a=post.BindPoint:K2_GetComponentLocation()
+                local d=(a.X-pos.X)^2+(a.Y-pos.Y)^2+(a.Z-pos.Z)^2
+                if d<=post.RescueRadius^2 and (not best or d<best) then
+                    nearest,best=post,d
+                end
+            end
+        end
+    end
+    return nearest
+end
+
 local function prepareWidget(c)
     local ok,err=pcall(function()
         UGCWidgetUtility.CreateWidgetAsync(Config.WidgetClassPath,function(widget)
@@ -91,6 +130,17 @@ local function prepareWidget(c)
             widget:SetVisibility(ESlateVisibility.Collapsed)
             widget:AddToViewport(20)
             widget:SetRequestHandler(function()
+                if c.rescueTarget and not c.hold then
+                    local post=c.rescueTarget
+                    local s=occupiedPosts[post]
+                    if s and valid(post) and not s.RescuerKey then
+                        holdSequence=holdSequence+1
+                        c.hold={actor=post,rescueId=s.SessionId,sequence=holdSequence,
+                            started=UGCGameSystem.GetTimeSeconds(c.controller),duration=s.RescueDuration}
+                        UnrealNetwork.CallUnrealRPC(c.controller,c.controller,'ServerHoldRescue',post,s.SessionId,holdSequence)
+                    end
+                    return
+                end
                 local actor=c.state.focus
                 if not c.hold and c.state:CanRequest() and valid(actor) then
                     holdSequence=holdSequence+1
@@ -150,6 +200,12 @@ end
 function M.UpdateAnchor()
     local c=current
     if not c or not valid(c.widget) then return end
+    if c.rescueTarget then
+        local h=c.hold
+        local elapsed=h and h.rescueId and (UGCGameSystem.GetTimeSeconds(c.controller)-h.started)
+        c.widget:SetProgress(elapsed and math.min(1,elapsed/h.duration) or nil)
+        return
+    end
     if not valid(c.display) then
         c.progress=nil
         c.widget:SetProgress(nil)
@@ -178,6 +234,25 @@ function M.Update()
         return
     end
     c.notReady=0
+    local rescue=nearbyPrisoner(c)
+    if c.hold and c.hold.rescueId and rescue~=c.hold.actor then cancelHold(c) end
+    if c.hold and not c.hold.rescueId then rescue=nil end
+    local widget=c.widget
+    if valid(widget) and c.rescueTarget~=rescue then
+        widget.CP_CurrentActor:SetVisibility(rescue and ESlateVisibility.Collapsed or ESlateVisibility.SelfHitTestInvisible)
+        widget.WBP_Interact_Left:Configure(widget,rescue and '解救队友' or '搜索')
+        widget:SetProgress(nil)
+        widget:ResetWorldAnchor()
+        c.rescueTarget=rescue
+    end
+    if rescue and valid(widget) then
+        if c.state.focus then outline(c.state.focus,false); c.state:SetFocus(nil) end
+        c.display=nil
+        widget:SetButtonVisible(true)
+        widget:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+        M.UpdateAnchor()
+        return
+    end
     local target=selectDesk(c)
     if c.hold and target~=c.hold.actor then cancelHold(c) end
     if target~=c.state.focus then

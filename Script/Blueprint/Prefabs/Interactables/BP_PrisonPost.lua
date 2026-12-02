@@ -78,26 +78,18 @@ end
 -- Teammate action: starts the rescue timer. The manager re-validates proximity every
 -- tick, so walking away cancels the progress.
 function Post:CheckRescuePrisoner(Click_Param)
-    if self:HasAuthority() then
-        local ok = Service.CanRescue(UGCGameSystem.GetGameMode(), self, controllerOf(Click_Param))
-        return ok == true
-    end
-    local state = self.PrisonState
-    local key = Service.KeyOf(controllerOf(Click_Param))
-    return state ~= nil and state.State == 'Imprisoned' and key >= 0
-        and key ~= state.PlayerKey and state.RescuerKey == nil
+    -- 救援使用课桌长按按钮，关闭原生点击入口。
+    return false
 end
 
 function Post:OnClickRescuePrisoner(Click_Param)
-    if not self:HasAuthority() then return end
-    local ok, detail = Service.Rescue(UGCGameSystem.GetGameMode(), self, controllerOf(Click_Param))
-    if not ok then log('rescue refused ' .. tostring(detail)) end
+    return
 end
 
 -- Prisoner action: available only once the imprisonment grace has passed (the manager
 -- reports that as StruggleReady), then one call per press.
 function Post:CheckBreakFree(Click_Param)
-    -- The prisoner uses the shared progress widget; keep the native rescue button.
+    -- 挣脱和队友救援都使用共享交互控件。
     return false
 end
 
