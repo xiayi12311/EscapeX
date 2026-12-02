@@ -35,7 +35,7 @@ local function activePawn(controller)
     local key = UGCGameSystem.GetPlayerKeyByPlayerController(controller)
     if pawn == nil or not KismetSystemLibrary.IsValid(pawn)
         or type(key) ~= 'number' or key < 0 or not UGCPlayerStateSystem.IsAlive(key) then
-        UGCWidgetManagerSystem.ShowTipsUIByServer('当前没有存活角色', controller)
+        controller:RPC_Client_PopupTip('当前没有存活角色')
         return
     end
     return pawn, UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMPlayerState')
@@ -44,7 +44,7 @@ end
 local function report(controller, name, enabled, success)
     local message = name .. (success and (enabled and '已开启' or '已关闭') or '切换失败，请查看服务端日志')
     ugcprint('[EscapeX GM] '..message)
-    UGCWidgetManagerSystem.ShowTipsUIByServer(message, controller)
+    controller:RPC_Client_PopupTip(message)
 end
 
 function GM:S_ToggleInvisibility(_, controller)
@@ -73,7 +73,7 @@ local function worldCommand(controller, action)
     if not authorized(controller) then return end
     local mode = UGCGameSystem.GetGameMode()
     local message = mode and KismetSystemLibrary.IsValid(mode) and action(mode) or '服务器服务尚未就绪'
-    UGCWidgetManagerSystem.ShowTipsUIByServer(message, controller)
+    controller:RPC_Client_PopupTip(message)
 end
 
 function GM:S_SetDeskCount(param, controller)

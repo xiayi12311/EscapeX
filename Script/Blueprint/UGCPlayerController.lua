@@ -66,7 +66,8 @@ end
 -- accepted from the client. The existing service validates desk registration,
 -- character state, range and exclusivity on the server.
 function PlayerController:GetAvailableServerRPCs()
-    return 'ServerRequestDeskSearch', 'ServerCancelDeskSearch', 'ServerRequestStruggle',
+    return 'ServerRequestDeskSearch', 'ServerCancelDeskSearch', 'ServerRequestStruggle', 'ServerHoldRescue', 'ServerCancelRescue',
+        'ClientRescueRefused', 'ClientSchoolTip',
         'RPC_Server_SelectHospitalWeapon', 'RPC_Server_SelectHospitalItem',
         'RPC_Server_EquipBackpackSlot', 'RPC_Server_PutItemToPropBarSlot',
         'RPC_Server_UnEquipBackpackSlot', 'RPC_Server_DropBackpackItem',
@@ -105,7 +106,15 @@ function PlayerController:RPC_Server_DropBackpackItem(itemType,itemId,instanceId
 end
 
 function PlayerController:RPC_Client_PopupTip(text)
-    if self:HasAuthority() then UGCWidgetManagerSystem.ShowTipsUIByServer(text,self) end
+    if self:HasAuthority() then
+        UnrealNetwork.CallUnrealRPC(self,self,'ClientSchoolTip',text)
+    elseif self==UGCGameSystem.GetLocalPlayerController() then
+        self:ClientSchoolTip(text)
+    end
+end
+
+function PlayerController:ClientSchoolTip(text)
+    if self==UGCGameSystem.GetLocalPlayerController() then DeskRewardToast.Text(self,text) end
 end
 
 function PlayerController:ServerRequestBossBreakShot(point, weapon, shotId, x, y, z, dx, dy, dz, cx, cy, cz)
@@ -145,6 +154,36 @@ function PlayerController:RPC_Client_HospitalShopState(state)
     if self == UGCGameSystem.GetLocalPlayerController() then
         ShopPresentation.Receive(self, state)
     end
+end
+
+function PlayerController:ServerHoldRescue(post,sessionId,sequence)
+    if not self:HasAuthority() or type(sequence)~='number' or sequence<=(self.RescueLastSequence or 0) then return end
+    local gm=UGCGameSystem.GetGameMode()
+    self.RescueLastSequence=sequence
+    local old=self.RescueHold
+    if old then Capture.CancelRescue(gm,old.post,self,old.id); self.RescueHold=nil end
+    local state=Capture.PrisonerOf(gm,post)
+    local ok,reason=false,'SESSION_CHANGED'
+    if state and state.SessionId==sessionId then ok,reason=Capture.Rescue(gm,post,self) end
+    if ok then
+        self.RescueHold={post=post,id=sessionId,sequence=sequence}
+    else
+        UnrealNetwork.CallUnrealRPC(self,self,'ClientRescueRefused',sequence,tostring(reason))
+    end
+end
+
+function PlayerController:ServerCancelRescue(post,sessionId,sequence)
+    if not self:HasAuthority() or type(sequence)~='number' then return end
+    self.RescueLastSequence=math.max(self.RescueLastSequence or 0,sequence)
+    local h=self.RescueHold
+    if h and h.sequence==sequence and h.post==post and h.id==sessionId then
+        Capture.CancelRescue(UGCGameSystem.GetGameMode(),post,self,sessionId)
+        self.RescueHold=nil
+    end
+end
+
+function PlayerController:ClientRescueRefused(sequence,reason)
+    Focus.RequestRejected(sequence,reason)
 end
 
 function PlayerController:ServerRequestStruggle(post, sessionId)

@@ -729,6 +729,15 @@ end
 
 -- Elimination and disconnect events hand over either a controller or a pawn; take
 -- whichever resolves (same fallback the auto-revive helper uses).
+function Service.CancelRescue(gm,post,pc,sessionId)
+    local m=Service.GetManager(gm)
+    local d=m and m:FindPost(post)
+    local s=d and m:GetSession(sessionId)
+    if not s or d.session~=sessionId or s.rescuer~=keyOf(pc) then return end
+    m:CancelRescue(s.player,'BUTTON_RELEASED')
+    m:FlushEvents()
+end
+
 function Service.CancelVictim(gm, controller, pawn, reason)
     local key = -1
     local okC, c = pcall(function() return UGCGameSystem.GetPlayerKeyByPlayerController(controller) end)
