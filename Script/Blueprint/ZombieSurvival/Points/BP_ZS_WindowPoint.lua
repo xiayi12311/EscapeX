@@ -51,6 +51,10 @@ function Point:ReceiveBeginPlay()
     Presentation.Begin(self)
 end
 
+function Point:Multicast_PlayDefenseBoardDamage(slot, destroyed)
+    Presentation.PlayDamage(self, slot, destroyed)
+end
+
 function Point:OnRep_DefenseBoardSlots()
     Presentation.Apply(self, true)
 end
