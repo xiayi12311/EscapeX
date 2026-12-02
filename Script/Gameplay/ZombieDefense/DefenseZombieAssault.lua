@@ -1,11 +1,4 @@
--- Zombie side of the window boards: how standing enemies chew through boards and
--- how they occupy an opened window. Pure state machine, no timers and no engine
--- calls: the caller supplies trusted server time plus the contacts it already
--- measured (which enemies actually stand at which window), so the same object
--- runs offline. Damage accrues per window and is only applied once it reaches a
--- whole point, because Barricade:Damage hits the outermost board and drops any
--- overflow: carrying a fraction keeps a slow nibble from stalling forever, while
--- never letting one tick eat two boards.
+-- 守点攻板和翻窗状态机。这里只安排挥爪，实际扣板由服务端技能命中帧触发。
 local Assault = {}
 Assault.__index = Assault
 
@@ -16,15 +9,13 @@ end
 
 local function config(entry)
     assert(type(entry) == 'table', 'INVALID_ASSAULT_CONFIG')
-    positive(entry.DamagePerSecond, 'INVALID_ASSAULT_DPS')
+    positive(entry.DamagePerHit, 'INVALID_ASSAULT_DAMAGE')
     positive(entry.AttackRange, 'INVALID_ASSAULT_RANGE')
     positive(entry.SwingInterval, 'INVALID_SWING_INTERVAL')
-    positive(entry.HitDelay, 'INVALID_SWING_HIT_DELAY')
-    assert(entry.HitDelay < entry.SwingInterval, 'INVALID_SWING_HIT_DELAY')
     positive(entry.ClimbSeconds, 'INVALID_CLIMB_SECONDS')
     positive(entry.MaxAttackers, 'INVALID_MAX_ATTACKERS', true)
-    return {DamagePerSecond = entry.DamagePerSecond, AttackRange = entry.AttackRange,
-        SwingInterval = entry.SwingInterval, HitDelay = entry.HitDelay,
+    return {DamagePerHit = entry.DamagePerHit, AttackRange = entry.AttackRange,
+        SwingInterval = entry.SwingInterval,
         ClimbSeconds = entry.ClimbSeconds, MaxAttackers = entry.MaxAttackers}
 end
 
@@ -97,31 +88,15 @@ function Assault:Advance(barricade, contacts, now, vault)
         local attackers = #contact.EnemyIds
         if attackers > profile.MaxAttackers then attackers = profile.MaxAttackers end
         if #window.Boards > 0 then
-            local hits = 0
             for index = 1, attackers do
                 local enemyId = contact.EnemyIds[index]
                 local swing = self.Swings[enemyId]
-                if swing and swing.PointId == pointId and swing.HitAt and now >= swing.HitAt then
-                    if not vault or not vault.IsAttacking or vault.IsAttacking(enemyId) then hits = hits + 1 end
-                    swing.HitAt = nil
+                if not swing or (now >= swing.NextAt and not (vault and vault.IsAttacking and vault.IsAttacking(enemyId))) then
+                    swing = {PointId = pointId, Pending = true, NextAt = now + profile.SwingInterval}
+                    self.Swings[enemyId] = swing
+                    events[#events + 1] = {Kind = 'BoardSwing', PointId = pointId, EnemyId = enemyId, Swing = swing}
                 end
-            end
-            if hits > 0 then
-                local hit = assert(barricade:Damage(pointId, hits * profile.DamagePerSecond * profile.SwingInterval, now))
-                events[#events + 1] = {Kind = 'BoardDamaged', PointId = pointId,
-                    By = hits, Boards = hit.Boards, Destroyed = hit.Destroyed, Passable = hit.Passable}
-            end
-            if #window.Boards > 0 then
-                for index = 1, attackers do
-                    local enemyId = contact.EnemyIds[index]
-                    local swing = self.Swings[enemyId]
-                    if not swing or now >= swing.NextAt then
-                        swing = {PointId = pointId, HitAt = now + profile.HitDelay, NextAt = now + profile.SwingInterval}
-                        self.Swings[enemyId] = swing
-                        events[#events + 1] = {Kind = 'BoardSwing', PointId = pointId, EnemyId = enemyId}
-                    end
-                    if swing.PointId == pointId then attacking[enemyId] = true end
-                end
+                if swing.PointId == pointId then attacking[enemyId] = true end
             end
         else
             if vault and not ended[pointId] and not self.Climbs[pointId] then
@@ -149,7 +124,7 @@ function Assault:Advance(barricade, contacts, now, vault)
     for enemyId, swing in pairs(self.Swings) do
         if not attacking[enemyId] then
             self.Swings[enemyId] = nil
-            if swing.HitAt then
+            if swing.Pending then
                 events[#events + 1] = {Kind = 'BoardSwingInterrupted', PointId = swing.PointId, EnemyId = enemyId}
             end
         end

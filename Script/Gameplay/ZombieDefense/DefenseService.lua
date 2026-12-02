@@ -6,10 +6,23 @@ Service.__index = Service
 local active = setmetatable({}, {__mode = 'k'})
 local encounterOwners = setmetatable({}, {__mode = 'k'})
 
-local function publishBoardSlots(window, slots)
+local function publishBoardSlots(window, clear)
     local actor = window.Actor
-    if KismetSystemLibrary.IsValid(actor) and actor.DefenseBoardSlots ~= slots then
-        actor:SetDefenseBoardSlots(slots)
+    if not KismetSystemLibrary.IsValid(actor) then return end
+    local entries = {}
+    if not clear then
+        for index, slot in ipairs(window.VisualSlots) do
+            local fraction = window.Boards[index] / window.Config.BoardDurability
+            entries[index] = slot .. ':' .. fraction .. ':' .. (window.InstalledSlots[slot] and '1' or '0')
+        end
+    end
+    local slots = table.concat(entries, ',')
+    if actor.DefenseBoardSlots ~= slots then actor:SetDefenseBoardSlots(slots) end
+end
+
+local function playBoardDamage(actor, hit)
+    if KismetSystemLibrary.IsValid(actor) then
+        UnrealNetwork.CallUnrealRPC_Multicast(actor, 'Multicast_PlayDefenseBoardDamage', hit.Slot, hit.Destroyed > 0)
     end
 end
 
@@ -171,7 +184,7 @@ function Service:_barricade(encounterId)
     local ok, built = pcall(Barricade.New, entries)
     if not ok then return nil, 'INVALID_BARRICADE_CONFIG' end
     for _, window in ipairs(built.List) do
-        publishBoardSlots(window, table.concat(window.VisualSlots, ','))
+        publishBoardSlots(window)
     end
     self.Barricades[encounterId] = built
     return built
@@ -248,6 +261,23 @@ end
 
 -- Caller must provide trusted server time AND the complete authoritative team result.
 -- BPDie only queues events; victory is evaluated here, never inside the callback.
+function Service:_onBoardImpact(encounterId, run, window, enemyId, swing, slot, board)
+    local barricade = run.Barricade
+    if self.Runs[encounterId] ~= run or run.WindowCombatStopped
+        or barricade.Assault.Swings[enemyId] ~= swing or not swing.Pending then return end
+    swing.Pending = false
+    for _, death in ipairs(run.Deaths) do
+        if death.EnemyId == enemyId then return end
+    end
+    local view = window.Actor.DefenseBoardView
+    if slot ~= window.VisualSlots[1] or not view or view.Boards[slot] ~= board
+        or not KismetSystemLibrary.IsValid(board) then return end
+    local profile = barricade.Assault:Config(window.PointId)
+    if not Engine.HasBoardImpactContact(run.Actors[enemyId], window.Actor, board, profile.AttackRange) then return end
+    local now = KismetSystemLibrary.GetGameTimeInSeconds(self.Context)
+    self:DamageBoard(encounterId, window.PointId, profile.DamagePerHit, now)
+end
+
 function Service:Step(encounterId, now, teamFailed, deferVictory)
     self:_check()
     assert(type(teamFailed) == 'boolean', 'INVALID_TEAM_STATE')
@@ -313,8 +343,15 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         })
         for _, event in ipairs(run.AssaultEvents) do
             if event.Kind == 'BoardSwing' then
-                local window = run.Barricade.ById[event.PointId].Actor
-                local ok, reason = Engine.StartBoardAttack(run.Actors[event.EnemyId], window, run.BoardAttack)
+                local window = run.Barricade.ById[event.PointId]
+                local slot = window.VisualSlots[1]
+                local view = window.Actor.DefenseBoardView
+                local board = view and view.Boards[slot]
+                local enemyId, swing = event.EnemyId, event.Swing
+                event.Swing = nil
+                local ok, reason = Engine.StartBoardAttack(run.Actors[enemyId], window.Actor, run.BoardAttack, function()
+                    self:_onBoardImpact(encounterId, run, window, enemyId, swing, slot, board)
+                end)
                 if not ok then
                     run.Barricade.Assault:CancelSwing(event.EnemyId)
                     event.Kind, event.Reason = 'Rejected', reason
@@ -324,7 +361,7 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
             end
         end
         for _, window in ipairs(run.Barricade.List) do
-            publishBoardSlots(window, table.concat(window.VisualSlots, ','))
+            publishBoardSlots(window)
         end
     end
     local accepted = session:ResolveFrame(now, run.Deaths, teamFailed, deferVictory)
@@ -438,7 +475,7 @@ function Service:CompleteBoard(encounterId, pointId, playerKey, requestedActor)
         return false
     end)
     if ok then
-        publishBoardSlots(window, table.concat(window.VisualSlots, ','))
+        publishBoardSlots(window)
         local run = self.Runs[encounterId]
         if run and not run.WindowCombatStopped then
             run.PendingBoardEvents = run.PendingBoardEvents or {}
@@ -484,10 +521,11 @@ function Service:DamageBoard(encounterId, pointId, amount, now)
     local state = run.Session:Snapshot().State
     if state == 'Succeeded' or state == 'Failed' then return nil, 'ENCOUNTER_ENDED' end
     local hit, reason = run.Barricade:Damage(pointId, amount, now)
-    if hit and hit.Destroyed > 0 then
+    if hit then
         local window = run.Barricade.ById[pointId]
-        publishBoardSlots(window, table.concat(window.VisualSlots, ','))
-        publishBoardInteraction(run.Barricade, true)
+        playBoardDamage(window.Actor, hit)
+        publishBoardSlots(window)
+        if hit.Destroyed > 0 then publishBoardInteraction(run.Barricade, true) end
     end
     return hit, reason
 end
@@ -554,7 +592,7 @@ function Service:Shutdown(resetForGM)
     end
     for _, barricade in pairs(self.Barricades) do
         barricade:InterruptAll()
-        for _, window in ipairs(barricade.List) do publishBoardSlots(window, '') end
+        for _, window in ipairs(barricade.List) do publishBoardSlots(window, true) end
         publishBoardInteraction(barricade, false)
     end
     active[self.Context] = nil

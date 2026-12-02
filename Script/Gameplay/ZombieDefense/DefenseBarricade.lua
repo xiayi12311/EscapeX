@@ -41,7 +41,7 @@ function Barricade.New(windows)
         assert(type(pointId) == 'string' and pointId ~= '', 'INVALID_WINDOW_ID')
         assert(not byId[pointId], 'DUPLICATE_WINDOW_ID: ' .. pointId)
         local window = {PointId = pointId, Actor = entry.Actor,
-            Config = windowConfig(entry.Config), Boards = {}, VisualSlots = {}, Installer = nil, Climbers = {}}
+            Config = windowConfig(entry.Config), Boards = {}, VisualSlots = {}, InstalledSlots = {}, Installer = nil, Climbers = {}}
         for slot = 1, window.Config.PreinstalledBoards do
             window.Boards[slot] = window.Config.BoardDurability
             window.VisualSlots[slot] = slot
@@ -168,6 +168,7 @@ function Barricade:CompleteInstall(pointId, playerKey, consume)
     if consume and not consume() then return false, 'BOARD_ITEM_REQUIRED' end
     window.Boards[#window.Boards + 1] = window.Config.BoardDurability
     window.VisualSlots[#window.VisualSlots + 1] = slot
+    window.InstalledSlots[slot] = true
     return true, #window.Boards
 end
 
@@ -211,6 +212,7 @@ function Barricade:Damage(pointId, amount, now)
     local window, reason = self:_window(pointId)
     if not window then return nil, reason end
     if #window.Boards == 0 then return nil, 'WINDOW_OPEN' end
+    local slot = window.VisualSlots[1]
     local remaining = window.Boards[1] - amount
     local destroyed = 0
     if remaining > 0 then
@@ -218,9 +220,10 @@ function Barricade:Damage(pointId, amount, now)
     else
         table.remove(window.Boards, 1)
         table.remove(window.VisualSlots, 1)
+        window.InstalledSlots[slot] = nil
         destroyed = 1
     end
-    return {PointId = pointId, Destroyed = destroyed, Boards = #window.Boards,
+    return {PointId = pointId, Slot = slot, Destroyed = destroyed, Boards = #window.Boards,
         Durability = window.Boards[1] or 0, Passable = #window.Boards == 0}
 end
 

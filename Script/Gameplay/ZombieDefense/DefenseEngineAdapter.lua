@@ -98,7 +98,7 @@ function Adapter.PrepareBoardAttack(profile)
     return {Class = class, Slot = profile.Slot}
 end
 
-function Adapter.StartBoardAttack(actor, window, plan)
+function Adapter.StartBoardAttack(actor, window, plan, impact)
     local binding = bindings[actor]
     if not binding or binding.Vault or not KismetSystemLibrary.IsValid(actor)
         or not UGCGenericCharacterSystem.IsAlive(actor) then
@@ -121,8 +121,12 @@ function Adapter.StartBoardAttack(actor, window, plan)
     actor.CharacterMovement:StopMovementImmediately()
     controller:SetControlRotation(facing)
     if not actor:K2_SetActorRotation(facing, false) then return false, 'BOARD_ATTACK_FACING_FAILED' end
+    skill.DefenseBoardImpact = impact
     skill:ActivateSkill()
-    if not skill:IsActivating() then return false, 'BOARD_ATTACK_ACTIVATION_FAILED' end
+    if not skill:IsActivating() then
+        skill.DefenseBoardImpact = nil
+        return false, 'BOARD_ATTACK_ACTIVATION_FAILED'
+    end
     return true
 end
 
@@ -130,6 +134,7 @@ function Adapter.StopBoardAttack(actor, release)
     local binding = bindings[actor]
     local skill = binding and binding.BoardAttack
     if not skill or not KismetSystemLibrary.IsValid(actor) then return end
+    skill.DefenseBoardImpact = nil
     if skill:IsActivating() then skill:DeActivateSkill(vaultInterruptReason) end
     if release then
         UGCPersistEffectSystem.RemoveSkillInstance(actor, skill)
@@ -525,6 +530,26 @@ function Adapter.UpdateTargeting(plan, actors, dying, now, barricade, vaults)
 end
 
 -- Use the window anchors to distinguish exterior attackers from indoor enemies.
+-- 命中帧按实际板槽的碰撞盒重新测距和检查遮挡。
+function Adapter.HasBoardImpactContact(enemy, window, board, range)
+    if not KismetSystemLibrary.IsValid(enemy) or not UGCGenericCharacterSystem.IsAlive(enemy) then return false end
+    local geometry = windowGeometry(window, window.PointId)
+    local at = enemy:K2_GetActorLocation()
+    if not geometry or not geometry.Exterior(at) then return false end
+    local box = board.BoardCollision
+    local center, extent = box:K2_GetComponentLocation(), box:GetScaledBoxExtent()
+    local yaw = math.rad(box:K2_GetComponentRotation().Yaw)
+    local x, y = math.cos(yaw), math.sin(yaw)
+    local dx, dy = at.X-center.X, at.Y-center.Y
+    local function clamp(value, size) return math.max(-size, math.min(size, value)) end
+    local depth = clamp(dx*x+dy*y, extent.X)
+    local side = clamp(-dx*y+dy*x, extent.Y)
+    local target = {X=center.X+depth*x-side*y, Y=center.Y+depth*y+side*x,
+        Z=center.Z+clamp(at.Z-center.Z,extent.Z)}
+    return (target.X-at.X)^2+(target.Y-at.Y)^2+(target.Z-at.Z)^2 <= range^2
+        and clearBoardContact(enemy, window, at, target)
+end
+
 function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeting)
     assert(type(barricade) == 'table', 'MISSING_BARRICADE')
     assert(type(actors) == 'table', 'MISSING_ACTORS')

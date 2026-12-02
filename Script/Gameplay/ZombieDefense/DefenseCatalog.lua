@@ -32,10 +32,21 @@ return {
     BoardPresentation = {
         ClassPath = 'Asset/Blueprint/ZombieSurvival/Points/BP_ZS_BoardVisual.BP_ZS_BoardVisual_C',
         AssetWidth = 178,
+        InstallRollDegrees = 10,
+        HealthOnAimSeconds = 0.5,
+        HealthOnDamageSeconds = 2,
+        Hit = {
+            Effect = '/Game/Arts_Effect/ParticleSystems/Impacts/P_impact_Wood_01.P_impact_Wood_01',
+            Sound = '/Game/WwiseEvent/Impact/Play_ImpactWood.Play_ImpactWood',
+        },
+        Break = {
+            Effect = '/Game/Arts_Effect/ParticleSystems/build/WoodWall/p_broken_ST_Prop_WoodWall_01.P_broken_ST_Prop_WoodWall_01',
+            Sound = '/Game/WwiseEvent/Survive/Build/Play_Wood_Explosion.Play_Wood_Explosion',
+        },
     },
     BoardAssault = {
-        DamagePerSecond = 25, AttackRange = 200, ClimbSeconds = 2.5, MaxAttackers = 2,
-        SwingInterval = 1.6, HitDelay = 0.45,
+        DamagePerHit = 40, AttackRange = 200, ClimbSeconds = 2.5, MaxAttackers = 2,
+        SwingInterval = 1.6,
     },
     Targeting = {ZombieTest = targeting, DefenseMainTest = targeting},
     Shops = {

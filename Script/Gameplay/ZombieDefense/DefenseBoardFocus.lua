@@ -48,24 +48,30 @@ local function tracePoint(c, pawn)
     local hits = {}
     KismetSystemLibrary.LineTraceMultiForObjects(pc, camera, finish, {0,1}, false,
         {pawn}, 0, hits, true, {R=1,G=0,B=0,A=1}, {R=0,G=1,B=0,A=1}, 0.1)
+    local found
     for _, hit in ipairs(hits) do
         local actor = hit.Actor and hit.Actor:Get()
         if valid(actor) then
-            -- Installed planks belong to the window that spawned them. Other
-            -- blockers still terminate the trace before it can reach the window.
             local point = UE.IsA(actor, c.class) and actor or UGCActorComponentUtility.GetOwner(actor)
-            if valid(point) and UE.IsA(point, c.class) and point.Enabled == true then return point end
-            return nil
+            if not valid(point) or not UE.IsA(point, c.class) or point.Enabled ~= true
+                or (found and found ~= point) then break end
+            found = point
+            -- 窗点交互盒可能在板前，继续查同一窗点的实体木板。
+            if actor ~= point and actor.ShowHealthFor then return point, actor end
         end
     end
-    return nil
+    return found
 end
 function M.Update()
     local c = current
     if not c or not valid(c.widget) then return end
     local pawn = UGCGameSystem.GetLocalPlayerPawn()
-    local found = valid(pawn) and UGCAttributeSystem.GetGameAttributeValue(pawn, 'Health') > 0
-        and tracePoint(c, pawn) or nil
+    local found, board
+    if valid(pawn) and UGCAttributeSystem.GetGameAttributeValue(pawn, 'Health') > 0 then
+        found, board = tracePoint(c, pawn)
+    end
+    -- 满板或没有板材时，仍可瞄准查看耐久。
+    if valid(board) and board.ShowHealthFor then board:ShowHealthFor(Catalog.BoardPresentation.HealthOnAimSeconds) end
     if found and distanceTo(pawn, found) > found.InstallRange then
         found = nil
     end

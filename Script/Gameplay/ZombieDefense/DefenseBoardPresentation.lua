@@ -20,15 +20,32 @@ local function configureVaultBlocker(blocker)
     blocker:SetCollisionResponseToChannel(ECollisionChannel.ECC_GameTraceChannel15, ECollisionResponse.ECR_Block)
 end
 
-local function addBoard(window, view, slot, animated)
+local function boardLocation(window, view, slot)
+    local pos = view.Geometry.Board
+    local offset = (slot - (view.Capacity + 1) / 2) * window.SlotSpacing
+    return {X = pos.X, Y = pos.Y, Z = pos.Z + offset}
+end
+
+function Presentation.PlayDamage(window, slot, destroyed)
+    local view = window.DefenseBoardView
+    if not view or not view.Render then return end
+    local board = view.Boards[slot]
+    if not destroyed and valid(board) then board:ShowHealthFor(Config.HealthOnDamageSeconds) end
+    local config = destroyed and Config.Break or Config.Hit
+    local effect, sound = UE.LoadObject(config.Effect), UE.LoadObject(config.Sound)
+    assert(valid(effect) and valid(sound), 'DEFENSE_BOARD_FEEDBACK_ASSET_UNAVAILABLE')
+    local pos, rotation = boardLocation(window, view, slot), view.Geometry.Rotation
+    UGCGameSystem.SpawnEmitterAtLocation(window, effect, pos, rotation, {X=1, Y=1, Z=1}, true)
+    UGCSoundManagerSystem.PlaySoundAtLocation(sound, pos, rotation)
+end
+
+local function addBoard(window, view, slot, animated, installed)
     if not plankClass then
         plankClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(Config.ClassPath))
     end
     assert(valid(plankClass), 'DEFENSE_BOARD_VISUAL_CLASS_UNAVAILABLE')
-    local pos = view.Geometry.Board
-    local offset = (slot - (view.Capacity + 1) / 2) * window.SlotSpacing
     local actor = UGCActorComponentUtility.SpawnActor(window, plankClass,
-        {X = pos.X, Y = pos.Y, Z = pos.Z + offset}, view.Geometry.Rotation,
+        boardLocation(window, view, slot), view.Geometry.Rotation,
         {X = 1, Y = window.BoardWidth / Config.AssetWidth, Z = 1}, window)
     assert(valid(actor) and valid(actor.BoardCollision), 'DEFENSE_BOARD_COLLISION_SPAWN_FAILED')
     local collision = actor.BoardCollision
@@ -37,10 +54,19 @@ local function addBoard(window, view, slot, animated)
     collision:SetCollisionResponseToChannel(ECollisionChannel.ECC_Pawn, ECollisionResponse.ECR_Block)
     collision:SetCollisionResponseToChannel(ECollisionChannel.ECC_GameTraceChannel3, ECollisionResponse.ECR_Block) -- PlayerPawn
     collision:SetCollisionEnabled(ECollisionEnabled.QueryOnly)
+    actor.DefenseBoardInstalled = installed
     view.Boards[slot] = actor
     if not view.Render then return end
     assert(valid(actor.BoardMesh) and valid(actor.InstallSequence)
         and valid(actor.RemoveSequence), 'DEFENSE_BOARD_VISUAL_SPAWN_FAILED')
+    local keepWorld = EAttachmentRule.KeepWorld
+    actor.BoardHealthWidget:K2_AttachToComponent(actor.BoardMesh, '', keepWorld, keepWorld, keepWorld, false)
+    actor.BoardHealthBackWidget:K2_AttachToComponent(actor.BoardMesh, '', keepWorld, keepWorld, keepWorld, false)
+    local relative = EAttachmentRule.KeepRelative
+    actor.BoardMesh:K2_AttachToComponent(actor.BoardPivot, '', relative, relative, relative, false)
+    local extent = Config.InstallRollDegrees
+    local roll = KismetMathLibrary.RandomFloatInRange(-extent, extent)
+    actor.BoardPivot:K2_SetRelativeRotation({Pitch=0, Yaw=0, Roll=roll}, false, {}, true)
     if animated then
         actor.InstallSequence:StartPlay(0, true)
         actor.InstallSequence.SequencePlayer:JumpToPosition(0)
@@ -70,16 +96,28 @@ function Presentation.Apply(window, animated)
     local view = window.DefenseBoardView
     if not view then return end
     local desired = {}
-    for value in string.gmatch(window.DefenseBoardSlots, '%d+') do
-        local slot = tonumber(value)
-        assert(slot >= 1 and slot <= view.Capacity and not desired[slot], 'INVALID_DEFENSE_BOARD_SLOT')
-        desired[slot] = true
+    for entry in string.gmatch(window.DefenseBoardSlots, '[^,]+') do
+        local value, fraction, installed = entry:match('^(%d+):([^:]+):([01])$')
+        local slot, health = tonumber(value), tonumber(fraction)
+        assert(slot and slot >= 1 and slot <= view.Capacity and not desired[slot], 'INVALID_DEFENSE_BOARD_SLOT')
+        assert(health and health > 0 and health <= 1, 'INVALID_DEFENSE_BOARD_HEALTH')
+        desired[slot] = {Health = health, Installed = installed == '1'}
     end
     for slot in pairs(view.Boards) do
         if not desired[slot] then removeBoard(view, slot, animated) end
     end
-    for slot in pairs(desired) do
-        if not view.Boards[slot] then addBoard(window, view, slot, animated) end
+    for slot, state in pairs(desired) do
+        local board = view.Boards[slot]
+        local replaced = board and board.DefenseBoardInstalled ~= state.Installed
+        if replaced then removeBoard(view, slot, false) end
+        if not board or replaced then
+            addBoard(window, view, slot, animated and not replaced, state.Installed)
+            board = view.Boards[slot]
+        end
+        if view.Render and board.ShownHealthFraction ~= state.Health then
+            board:SetBoardHealth(state.Health, window.BoardDurability)
+            board.ShownHealthFraction = state.Health
+        end
     end
     local closed = next(desired) ~= nil
     if view.VaultBlocked ~= closed then
