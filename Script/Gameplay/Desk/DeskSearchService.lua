@@ -194,6 +194,11 @@ function Service.Setup(gm)
             end
             if kind=='Reset' or kind=='Removed' then cancelEffect(gm,actor)
             elseif kind=='Opened' then
+                local searcher=UGCGameSystem.GetPlayerStateByPlayerKey(data.SearcherPlayerId)
+                if valid(searcher) and not searcher.HasSearchedClassroomDesk then
+                    searcher.HasSearchedClassroomDesk=true
+                    searcher:ForceNetUpdate()
+                end
                 publishProgress(gm)
                 TeacherSpawner.OnCompleted(gm,data.CompletedSearchCount)
                 local action=Config.CountTriggers and Config.CountTriggers[data.CompletedSearchCount]

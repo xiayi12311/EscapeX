@@ -177,6 +177,7 @@ destroyEnemyArrow = function(owner)
     local widget = owner.EnemyArrowWidget
     owner.EnemyArrowWidget = nil
     if widget and KismetSystemLibrary.IsValid(widget) then
+        widget:RemoveFromParent()
         UGCWidgetUtility.DestroyWidget(widget)
     end
 end
@@ -190,7 +191,6 @@ local function createEnemyArrow(owner)
     owner.EnemyArrowGeneration = generation
     owner.EnemyArrowCreatePending = true
     UGCWidgetUtility.CreateWidgetAsync(ENEMY_ARROW_CLASS_PATH, function(widget)
-        owner.EnemyArrowCreatePending = false
         if not KismetSystemLibrary.IsValid(owner)
             or owner.EnemyArrowGeneration ~= generation
             or owner.EnemyArrowWidget then
@@ -199,6 +199,7 @@ local function createEnemyArrow(owner)
             end
             return
         end
+        owner.EnemyArrowCreatePending = false
         if not widget or not KismetSystemLibrary.IsValid(widget) then
             return
         end
@@ -270,9 +271,9 @@ function TheHeadTeacher:ReceiveEndPlay(Reason)
         -- Never leave a player attached to an actor that is going away.
         C.cancel(self, 'MONSTER_DESTROYED')
     else
+        destroyEnemyArrow(self)
         Footsteps.End(self)
         Presentation.End(self)
-        destroyEnemyArrow(self)
     end
     TheHeadTeacher.SuperClass.ReceiveEndPlay(self, Reason)
 end

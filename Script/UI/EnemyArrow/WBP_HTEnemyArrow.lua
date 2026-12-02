@@ -236,6 +236,11 @@ function WBP_HTEnemyArrow:GetTargetActor()
 end
 
 function WBP_HTEnemyArrow:Refresh()
+    -- 演出或同步销毁可能先使目标失效，再执行怪物的 EndPlay。
+    if not KismetSystemLibrary.IsValid(self.TargetActor) then
+        self:RemoveFromParent()
+        return
+    end
     updateOrbitArrow(self)
     local distance = tonumber(getDistanceToPlayer(self))
     if not finite(distance) then

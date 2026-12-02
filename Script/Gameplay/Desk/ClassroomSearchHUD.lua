@@ -14,7 +14,8 @@ end
 local function updateProgress(c)
     local state=UGCGameSystem.GetGameState()
     local progress=valid(state) and state.ClassroomSearchProgress
-    local visible=progress and progress.Active and not progress.Completed and not state.ClassAirWallsRemoved
+    local playerState=UGCGameSystem.GetLocalPlayerState()
+    local visible=valid(playerState) and playerState.HasSearchedClassroomDesk and progress and progress.Active and not progress.Completed and not state.ClassAirWallsRemoved
         and not valid(c.pc.StartSequencePlayer)
     if visible~=c.visible then
         c.progressPanel:SetVisibility(visible and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
