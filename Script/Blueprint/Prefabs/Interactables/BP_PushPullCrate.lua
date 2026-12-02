@@ -1,17 +1,11 @@
 ---@class BP_PushPullCrate_C:AActor
----@field CrateVisualMesh1 UStaticMeshComponent
----@field CrateCollision UBoxComponent
----@field DefaultSceneRoot USceneComponent
----@field CrateRailLength float
----@field CrateRailStartDistance float
----@field CrateRailEnabled bool
+---@field STCustomMesh USTCustomMeshComponent
 ---@field CrateRailPath USplineComponent
+---@field CrateVisualMesh1 UStaticMeshComponent
+---@field DefaultSceneRoot USceneComponent
+---@field CrateCollision UBoxComponent
 ---@field CrateId FString
 ---@field CrateEnabled bool
----@field CrateFaceFrontEnabled bool
----@field CrateFaceRightEnabled bool
----@field CrateFaceBackEnabled bool
----@field CrateFaceLeftEnabled bool
 ---@field CrateHalfWidth float
 ---@field CrateHalfDepth float
 ---@field CrateHalfHeight float
@@ -28,6 +22,14 @@
 ---@field CookAnim_PullStart UAnimSequence
 ---@field CookAnim_Pull UAnimSequence
 ---@field CookAnim_PullStop UAnimSequence
+---@field CrateVisualMesh UStaticMesh
+---@field CrateFaceFrontEnabled bool
+---@field CrateFaceRightEnabled bool
+---@field CrateFaceBackEnabled bool
+---@field CrateFaceLeftEnabled bool
+---@field CrateRailEnabled bool
+---@field CrateRailLength float
+---@field CrateRailStartDistance float
 --Edit Below--
 local Service = UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullService')
 local Presentation = UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullPresentation')
