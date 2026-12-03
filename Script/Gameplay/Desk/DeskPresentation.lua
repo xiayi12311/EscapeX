@@ -1,10 +1,13 @@
--- 客户端播放课桌动画并显示抽屉内容。
+-- 客户端根据 BP_SearchableDesk 同步的状态播放开屉动画并展示随机物品。
+-- Begin、Apply、Update、End 对接蓝图的状态复制和生命周期。
+-- DeskOutcomeConfig 提供数据表模型和摆位，DeskClock 提供服务端时间。
 local P={}
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
+-- 判断引擎对象是否仍然有效。
 local function valid(o) return o~=nil and KismetSystemLibrary.IsValid(o) end
--- Same server-time base as the focus ring. Do not invent or reuse a missing clock.
 local clockWarned=false
+-- 与搜索交互共用服务端时间，时钟未就绪时等待下次更新。
 local function now()
     local t=DeskClock.ApproxServerNow()
     if t==nil and not clockWarned then
@@ -13,10 +16,12 @@ local function now()
     elseif t~=nil then clockWarned=false end
     return t
 end
+-- 移除当前课桌的表现更新计时器。
 local function stopTimer(a)
     if a.DeskVisualTimer then UGCTimerUtility.RemoveLuaTimer(a.DeskVisualTimer) end
     a.DeskVisualTimer=nil
 end
+-- 开屉期间维持单个计时器，推进揭示时机。
 local function ensureTimer(a)
     if a.DeskVisualTimer then return end
     a.DeskVisualTimer=UGCTimerUtility.CreateLuaTimer(0.05,function()
@@ -27,15 +32,18 @@ local function ensureTimer(a)
         end
     end,true)
 end
+-- 清理当前课桌旧版读条界面。
 local function closeUI(a)
     if valid(a.DeskProgressUI) then a.DeskProgressUI:RemoveFromParent() end
     a.DeskProgressUI=nil
 end
+-- 停止当前课桌的开屉序列。
 local function stopSequence(a)
     local sequence=a.DeskOpenSequence
     if valid(sequence) and valid(sequence.SequencePlayer) then sequence:StopPlay() end
 end
 
+-- 启动序列并取得有效的播放器。
 local function startSequence(a)
     local sequence=a.DeskOpenSequence
     assert(valid(sequence),'[DeskSearch] 缺少 DeskOpenSequence 组件')
@@ -58,41 +66,68 @@ local function seekDrawer(a,opened)
     stopSequence(a)
 end
 
--- 内容物贴在抽屉内底，与 Drawer 一起移动。
-local CONTENT_Y=-0.8
-local CONTENT_FLOOR_Z=57.6
-local function contentZ(a)
-    return CONTENT_FLOOR_Z+(a.DeskContentHeight or 0.005)*50
-end
-local function ensureContentAttached(a)
-    if not valid(a.DeskContent) or not valid(a.Drawer) then return false end
-    -- DeskContent is presentation-only. Visibility changes do not disable physics,
-    -- and the placeholder Cube otherwise contributes a 100cm BlockAll collision.
-    a.DeskContent:SetCollisionEnabled(0)
-    if a.DeskContent.AttachParent==a.Drawer then return true end
-    local attached=a.DeskContent:K2_AttachToComponent(a.Drawer,'',2,2,2,false)
-    if not attached then
-        ugcprint('[DeskSearch] ERROR: DeskContent could not attach to Drawer')
-        return false
+-- ******每张课桌只记录一次 DeskContent 的初始位置，避免把上次的物品偏移再加一遍。******
+local function initializeContentBase(a)
+    if a.DeskContentBaseLocation then return a.DeskContentBaseLocation end
+    local component = a.DeskContent
+    if not valid(component) or not valid(a.Drawer) or component.AttachParent ~= a.Drawer then
+        ugcprint('[DeskSearch] ERROR: DeskContent must be a child of Drawer')
+        return nil
     end
-    return true
+    component:SetCollisionEnabled(0)
+    local location = component.RelativeLocation
+    a.DeskContentBaseLocation = {X=location.X, Y=location.Y, Z=location.Z}
+    return a.DeskContentBaseLocation
 end
-local function contentAt(a)
-    a.DeskContent:K2_SetRelativeLocation({X=0,Y=CONTENT_Y,Z=contentZ(a)},false,{},true)
+
+-- 根据最终结果换模型并应用表内位姿，关桌时清空模型并归位。
+local function prepareContent(a, s)
+    local component = a.DeskContent
+    if not valid(component) then
+        ugcprint('[DeskSearch] ERROR: missing DeskContent component')
+        return
+    end
+    -- 同一次开启从 Opening 进入 Opened 时复用设置；重置时清掉上次的模型。
+    local id, version = s.FinalOutcomeId, s.ResetVersion or 0
+    if a.DeskContentVersion == version and a.DeskContentId == id then return end
+    a.DeskContentVersion, a.DeskContentId, a.DeskContentReady = version, id, false
+    component:SetVisibility(false,false)
+    component:SetStaticMesh(nil)
+    local base = initializeContentBase(a)
+    if not base then return end
+    if not id then
+        component:K2_SetRelativeLocation(base,false,{},true)
+        return
+    end
+    local outcome = Config.GetOutcome(id)
+    local row = outcome and outcome.ContentRow
+    if not row then return end
+    local mesh = row.Mesh
+    if type(mesh) == 'string' then mesh = UGCObjectUtility.LoadObject(mesh) end
+    if not valid(mesh) then
+        ugcprint('[DeskSearch] ERROR: DT_DeskContents missing Mesh for '..tostring(id))
+        return
+    end
+    local offset = row.Offset
+    component:K2_SetRelativeLocation({X=base.X+offset.X,Y=base.Y+offset.Y,Z=base.Z+offset.Z},false,{},true)
+    component:K2_SetRelativeRotation(row.Rotation,false,{},true)
+    component:SetRelativeScale3D(row.Scale)
+    a.DeskContentReady = component:SetStaticMesh(mesh)
+    if not a.DeskContentReady then ugcprint('[DeskSearch] ERROR: could not set Mesh for '..tostring(id)) end
 end
+
+-- 采样抽屉的开合姿态并更新内容物可见性。
 local function drawerAt(a,opened)
     if a.DeskDrawerOpened~=opened then
         seekDrawer(a,opened)
         a.DeskDrawerOpened=opened
     end
     if valid(a.DeskContent) then
-        if ensureContentAttached(a) then
-            contentAt(a)
-            a.DeskContent:SetVisibility(opened and not a.DeskContentItemBacked,false)
-        end
+        a.DeskContent:SetVisibility(opened and a.DeskContentReady==true,false)
     end
 end
 
+-- 应用服务端新状态，拒绝落后于当前版本的快照。
 function P.Apply(a,s)
     if not s then return end
     local version=s.ResetVersion or 0
@@ -106,15 +141,7 @@ function P.Apply(a,s)
         if openingNow==nil then ensureTimer(a); return end
     end
     a.DeskVisualSignature=signature; a.DeskVisualVersion=version; a.DeskVisualRevision=s.Revision or 0
-    local outcome=Config.Outcomes[s.FinalOutcomeId]
-    a.DeskContentItemBacked=outcome and (outcome.ItemId~=nil or outcome.HideContent==true) or false
-    if outcome and not a.DeskContentItemBacked and outcome.ContentScale and valid(a.DeskContent) then
-        a.DeskContent:SetRelativeScale3D(outcome.ContentScale)
-        a.DeskContentHeight=outcome.ContentScale.Z
-    end
-    if a.DeskContentItemBacked and valid(a.DeskContent) then
-        a.DeskContent:SetVisibility(false,false)
-    end
+    prepareContent(a,s)
     closeUI(a)
     if s.State=='Opening' then ensureTimer(a) else stopTimer(a) end
     if s.State=='Closed' or s.State=='Searching' then
@@ -137,6 +164,7 @@ function P.Apply(a,s)
     end
 end
 
+-- 按服务端开启时间推动揭示，必要时直接采样结束帧。
 function P.Update(a)
     local s=a.DeskState
     if not s then return end
@@ -150,19 +178,21 @@ function P.Update(a)
             -- 在等待 Opened 快照期间也保持抽屉开到最后一帧。
             drawerAt(a,true)
         elseif elapsed>=(s.RevealOffset or 0.8) then
-            if valid(a.DeskContent) and not a.DeskContentItemBacked then
-                contentAt(a)
+            if valid(a.DeskContent) and a.DeskContentReady then
                 a.DeskContent:SetVisibility(true,false)
             end
         end
     end
 end
 
+-- 在首次应用状态前记录蓝图实例的内容物基准位置。
 function P.Begin(a)
+    initializeContentBase(a)
     a.DeskVisualSignature=nil
     P.Apply(a,a.DeskState)
 end
 
+-- 课桌离开场景时停止计时器和序列。
 function P.End(a)
     stopTimer(a)
     closeUI(a); stopSequence(a)

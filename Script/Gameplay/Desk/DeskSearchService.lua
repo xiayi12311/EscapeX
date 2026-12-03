@@ -41,7 +41,7 @@ local function cancelEffect(gm,actor)
 end
 
 local function scheduleEffects(gm,actor,data)
-    local outcome=Config.Outcomes[data.FinalOutcomeId]
+    local outcome=Config.GetOutcome(data.FinalOutcomeId)
     if not outcome then return end
     local hasEffects=outcome.Effects and #outcome.Effects>0
     if not hasEffects and outcome.ItemId==nil then return end

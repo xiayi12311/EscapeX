@@ -1,9 +1,10 @@
 ---@class WBP_ClassroomSearchHUD_C:UUserWidget
+---@field CardBackground UImage
 ---@field CompletionBackground UImage
 ---@field CompletionDivider UImage
----@field CompletionKeyIcon UImage
 ---@field HeaderDivider UImage
 ---@field PanelBackground UImage
+---@field RewardLabel UTextBlock
 ---@field SegmentFill_10 UImage
 ---@field SegmentFill_01 UImage
 ---@field SegmentFill_02 UImage

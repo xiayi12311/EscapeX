@@ -44,8 +44,9 @@ function Manager:Register(actor,id,options)
     if duration<=0 or radius<=0 or cancel<radius or openDuration<0 or reveal<0 or reveal>openDuration then
         return false,'INVALID_CONFIG'
     end
-    local candidate=self.deps.roll(opt.OutcomePoolId)
-    if not candidate then return false,'EMPTY_OUTCOME_POOL' end
+    -- 全部停用只影响随机陈列，搜查进度和固定奖励仍可完成。
+    local candidate,reason=self.deps.roll(opt.OutcomePoolId)
+    if not candidate and reason~='NO_RANDOM_CONTENT' then return false,'EMPTY_OUTCOME_POOL' end
     local d={actor=actor,id=id,version=1,interaction=0,state='Closed',
         duration=duration,radius=radius,cancelRadius=cancel,openDuration=openDuration,revealOffset=reveal,
         pool=opt.OutcomePoolId,candidate=candidate}
@@ -180,8 +181,8 @@ function Manager:ResetDesk(actor)
     local d=self:FindActor(actor)
     if not d then return false,'UNKNOWN_DESK' end
     -- Resolve random data before mutation; an invalid pool must not half-reset a desk.
-    local candidate=self.deps.roll(d.pool)
-    if not candidate then return false,'EMPTY_OUTCOME_POOL' end
+    local candidate,reason=self.deps.roll(d.pool)
+    if not candidate and reason~='NO_RANDOM_CONTENT' then return false,'EMPTY_OUTCOME_POOL' end
     self:release(d); d.version=d.version+1; d.state='Closed'
     d.candidate=candidate; d.outcome=nil; d.event=nil; d.openTime=nil; d.epoch=nil; d.searcher=nil; d.completedCount=nil
     self:publish(d,'Reset')

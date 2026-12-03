@@ -1,13 +1,23 @@
+-- 学校本地 HUD。玩家控制器调用 Begin 和 End 管理快捷栏、背包和原生 HUD 的隐藏层。
+-- Toggle 由快捷栏的背包按钮触发。
 local HUD = {}
 local session
 local PanelPath = 'Asset/UI/Backpack/WBP_BackPackPanel.WBP_BackPackPanel_C'
 local BarPath = 'Asset/Blueprint/AI_PatientMonster/WBP_HospitalPropBar.WBP_HospitalPropBar_C'
+local NativePanelPaths = {
+    '/Game/BluePrints/ControlInput/SwitchWeaponSlot_Mode2.SwitchWeaponSlot_Mode2_C',
+    '/Game/BluePrints/PC_Ver/UIBP/PC_Ver_LeftMenu_UIBP.PC_Ver_LeftMenu_UIBP_C',
+    '/Game/BluePrints/ControlInput/NavigatorPanel.NavigatorPanel_C',
+    '/Game/BluePrints/ControlInput/SurviveInfoPanel.SurviveInfoPanel_C',
+    '/Game/BluePrints/UI/Map/NewMiniMap.NewMiniMap_C',
+}
 
+-- 判断引擎对象是否仍然有效。
 local function valid(value)
     return value and UE.IsValid(value)
 end
 
--- 背包控件与医院一样使用本地控制器作为创建上下文。
+-- 以本地玩家控制器为上下文创建项目控件。
 local function create(pc, path)
     local fullPath = UGCGameSystem.GetUGCResourcesFullPath(path)
     local class = UE.LoadClass(fullPath)
@@ -24,6 +34,7 @@ local function create(pc, path)
     return widget
 end
 
+-- 打开或关闭当前会话的背包，首次打开时创建控件。
 function HUD.Toggle(c)
     if c ~= session then return end
     if valid(c.panel) then
@@ -39,21 +50,28 @@ function HUD.Toggle(c)
     ugcprint('[SchoolInventory] Backpack panel opened')
 end
 
--- 系统切枪栏与 PC 键位菜单会在进局后动态创建。只对这两类控件添加隐藏层。
+-- ****** 仅为名单中的原生控件添加隐藏层。小地图使用自己的控件类，设置按钮继续独立显示。 ******
 local function hideNativePanels(c)
-    local classes = {
-        UE.LoadClass('/Game/BluePrints/ControlInput/SwitchWeaponSlot_Mode2.SwitchWeaponSlot_Mode2_C'),
-        UE.LoadClass('/Game/BluePrints/PC_Ver/UIBP/PC_Ver_LeftMenu_UIBP.PC_Ver_LeftMenu_UIBP_C'),
-    }
+    local classes = {}
+    for _, path in ipairs(NativePanelPaths) do
+        local class = UE.LoadClass(path)
+        if valid(class) then
+            classes[#classes + 1] = class
+        else
+            ugcprint('[SchoolInventory] Native HUD class unavailable: '..path)
+        end
+    end
     c.hidden = setmetatable({}, {__mode='k'})
+    -- 每个实例只添加一层，离局时按实例还原。
     local function hide(widget)
         if valid(widget) and not c.hidden[widget] then
             c.hidden[widget] = true
             UGCWidgetUtility.HideWidget(widget)
         end
     end
+    -- 扫描进局时已存在的控件和未触发创建事件的控件。
     local function discover()
-        for _, class in pairs(classes) do
+        for _, class in ipairs(classes) do
             for _, widget in ipairs(UGCWidgetUtility.GetAllWidgetsOfClass(class, false)) do
                 hide(widget)
             end
@@ -61,10 +79,14 @@ local function hideNativePanels(c)
     end
     local centerClass = UE.LoadClass('/Script/ShadowTrackerExtra.STExtraClientEventCenter')
     c.center = UGCObjectUtility.GetClassDefaultObject(centerClass):GetClientEventCenter(c.pc)
+    -- 原生控件创建或切换显示时，检查其类是否在隐藏名单中。
     c.onNativeWidget = function(_, widget)
         if not valid(widget) then return end
-        for _, class in pairs(classes) do
-            if UGCObjectUtility.IsA(widget, class) then hide(widget); return end
+        for _, class in ipairs(classes) do
+            if UGCObjectUtility.IsA(widget, class) then
+                hide(widget)
+                return
+            end
         end
     end
     c.center.UAEUserWidgetCreated:Add(c.onNativeWidget, c.pc)
@@ -74,14 +96,16 @@ local function hideNativePanels(c)
     c.discoveryTimer = UGCTimerUtility.CreateLuaTimer(0.2, discover, true)
 end
 
+-- 初始化本地会话。原生 HUD 的隐藏独立于自定义快捷栏的加载结果。
 function HUD.Begin(pc)
     if pc ~= UGCGameSystem.GetLocalPlayerController() then return end
     HUD.End()
-    local bar = create(pc, BarPath)
-    if not bar then return end
-    local c = {pc=pc, bar=bar}
+    local c = {pc=pc}
     session = c
     hideNativePanels(c)
+    local bar = create(pc, BarPath)
+    if not bar then return end
+    c.bar = bar
     pc.HospitalPropBarInstance = bar
     bar:AddToViewport(16)
     ugcprint('[SchoolInventory] Quick bar attached')
@@ -90,11 +114,13 @@ function HUD.Begin(pc)
         ugcprint('[SchoolInventory] OpenBackpack button missing')
         return
     end
+    -- 将快捷栏按钮转发到本会话的背包开关。
     c.toggle = function() HUD.Toggle(c) end
     c.button.OnClicked:Add(c.toggle, bar)
     ugcprint('[SchoolInventory] Backpack button bound')
 end
 
+-- 停止本地会话的扫描和事件，归还原生隐藏层并移除自定义控件。
 function HUD.End(pc)
     local c = session
     if not c or (pc and c.pc ~= pc) then return end

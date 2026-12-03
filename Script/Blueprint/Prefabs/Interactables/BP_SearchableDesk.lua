@@ -1,9 +1,9 @@
 ---@class BP_SearchableDesk_C:ActivityBaseActor
+---@field DeskContent UStaticMeshComponent
 ---@field DeskOpenSequence UActorSequenceComponent
 ---@field InteractionAnchor USceneComponent
 ---@field SearchClick UClickActorComponentBase
 ---@field SearchArea USphereComponent
----@field DeskContent UStaticMeshComponent
 ---@field Drawer UStaticMeshComponent
 ---@field DeskBody UStaticMeshComponent
 ---@field DeskRoot USceneComponent
