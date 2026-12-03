@@ -1,4 +1,5 @@
 ---@class Run1_C:AActor
+---@field ActorSequence3 UActorSequenceComponent
 ---@field Cube3 UStaticMeshComponent
 ---@field ActorSequence2 UActorSequenceComponent
 ---@field Cube2 UStaticMeshComponent

@@ -1,4 +1,6 @@
 ---@class Run_C:AActor
+---@field BP_ASBoxTrigger3 BP_ASBoxTrigger_C
+---@field Run1Sequence3 UActorSequenceComponent
 ---@field BP_ASBoxTrigger2 BP_ASBoxTrigger_C
 ---@field Run1ASBoxTrigger BP_ASBoxTrigger_C
 ---@field Run1Sequence2 UActorSequenceComponent
