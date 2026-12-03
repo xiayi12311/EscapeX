@@ -36,7 +36,27 @@ local function bossHealthPercent(c)
     return math.min(1, health / maxHealth)
 end
 
--- 从每个启动点读取复制快照，按遭遇和事件去重。
+-- 使用复制快照中的遭遇和局次记录已播事件，避免 Actor 引用变化后重复弹窗。
+local function showDefenseEvent(c, encounterId, data)
+    local event = EventText[data.Event]
+    if not event then return end
+    local runId = assert(data.RunId, '[ZombieHUD] Event missing run ID: '..encounterId..'/'..data.Event)
+    local runs = c.seen[encounterId]
+    if not runs then
+        runs = {}
+        c.seen[encounterId] = runs
+    end
+    local events = runs[runId]
+    if not events then
+        events = {}
+        runs[runId] = events
+    end
+    if events[data.Event] then return end
+    events[data.Event] = true
+    GlobalHUD.Important(c.pc,event[1],event[2])
+end
+
+-- 守点成功或失败时清除阶段，仍接收这一局的 Boss 和结算事件。
 local function updateDefenseStage(c)
     local stage, stageId
     for _, point in ipairs(UGCActorComponentUtility.GetAllActorsOfClass(c.pc,c.class)) do
@@ -45,16 +65,12 @@ local function updateDefenseStage(c)
             local data=point.DefenseHUDState
             if data and data.Phase then
                 local id=tostring(point.EncounterId)
-                if not stage or id<stageId then stage,stageId=data,id end
-                local event=EventText[data.Event]
-                local seen=c.seen[point]
-                if event and (not seen or seen.run~=data.RunId or seen.event~=data.Event) then
-                    c.seen[point]={run=data.RunId,event=data.Event}
-                    GlobalHUD.Important(c.pc,event[1],event[2])
+                local finished=data.Phase=='Succeeded' or data.Phase=='Failed'
+                if not finished and (not stage or id<stageId) then
+                    stage,stageId=data,id
                 end
+                showDefenseEvent(c,id,data)
             end
-        elseif valid(point) then
-            c.seen[point]=nil
         end
     end
     local count=stage and stage.CountText
@@ -86,7 +102,7 @@ function M.Begin(pc)
     local bossPath = Catalog.BossEncounters.DefenseMainTest.ClassPath
     local bossClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(bossPath))
     assert(bossClass, '[ZombieHUD] Boss class unavailable')
-    local c = {pc=pc,class=class,bossClass=bossClass,seen=setmetatable({}, {__mode='k'})}
+    local c = {pc=pc,class=class,bossClass=bossClass,seen={}}
     current = c
     c.timer = UGCTimerUtility.CreateLuaTimer(M.Config.RefreshSeconds,M.Update,true)
     UGCWidgetUtility.CreateWidgetAsync(UGCGameSystem.GetUGCResourcesFullPath(M.Config.WidgetClassPath),function(widget)

@@ -4,8 +4,11 @@
 ---@field StartSequencePlayRate float
 ---@field StartSequenceRestoreState bool
 ---@field StartSequenceFreezePlayers bool
+-- 管理玩家交互请求和本地界面生命周期。课桌由 DeskSearchService 结算，
+-- 陈列物和实际入包奖励通过 GlobalHUD 展示。
 --Edit Below--
 local DeskSearch=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskSearchService')
+local DeskOutcomes=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local InventoryHUD=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryHUD')
 local InventoryActions=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryActions')
 local InventoryWeapons=UGCGameSystem.UGCRequire('Script.utils.HospitalWeaponBar')
@@ -215,6 +218,7 @@ function PlayerController:ClientClassroomSearchCompleted()
 end
 
 -- 把服务端确认入包的奖励转为通用物品行。
+-- 显示实际入包的关键物品及数量，从正式物品表取得名称和图标。
 function PlayerController:ClientDeskRewardReceived(itemId,count)
     if self~=UGCGameSystem.GetLocalPlayerController() then return end
     local name=UGCItemSystemV2.GetItemNameV2(itemId)
@@ -225,6 +229,21 @@ function PlayerController:ClientDeskRewardReceived(itemId,count)
     local icon=UGCItemSystemV2.GetItemIconTextureV2(itemId)
     if not icon then ugcprint('[GlobalHUD] Missing reward icon for item '..tostring(itemId)) end
     GlobalHUD.Item(self,name,count,icon)
+end
+
+-- 通过数据表行显示随机物品的获得提示和剧情文字。
+function PlayerController:ClientDeskContentFound(outcomeId)
+    if self~=UGCGameSystem.GetLocalPlayerController() then return end
+    local outcome=DeskOutcomes.GetOutcome(outcomeId)
+    local row=outcome and outcome.ContentRow
+    if not row then return end
+    if type(row.Label)=='string' and row.Label~='' then
+        if not row.Icon then ugcprint('[DeskSearch] Missing notification icon for '..outcomeId) end
+        GlobalHUD.Item(self,row.Label,1,nil,row.Icon)
+    else
+        ugcprint('[DeskSearch] Missing notification label for '..outcomeId)
+    end
+    GlobalHUD.Text(self,row.Tip)
 end
 
 function PlayerController:ClientDeskSearchRejected(sequence,reason)

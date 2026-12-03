@@ -54,12 +54,12 @@ function HUD.Text(pc, text, seconds)
     end
 end
 
--- 发送实际入包数量。图标、名称由调用方提供，组件同样适用于其他物品系统。
-function HUD.Item(pc, name, count, iconPath)
+-- 发送获得提示。正式物品提供软路径，已读入配置的图标可直接传贴图。
+function HUD.Item(pc, name, count, iconPath, iconTexture)
     local view = viewFor(pc)
     if view then
         local queue = view.pendingItems
-        queue[#queue+1] = {Name=name, Count=count, IconPath=iconPath}
+        queue[#queue+1] = {Name=name, Count=count, IconPath=iconPath, IconTexture=iconTexture}
     end
 end
 
@@ -146,7 +146,10 @@ local function addItem(view, entry, now)
     entry.StartedAt=now
     entry.Seconds=Config.ItemSeconds
     view.items[#view.items+1]=entry
-    if entry.IconPath then
+    if valid(entry.IconTexture) then
+        icon:SetBrushFromTexture(entry.IconTexture,false)
+        icon:SetVisibility(ESlateVisibility.HitTestInvisible)
+    elseif entry.IconPath then
         UGCObjectUtility.AsyncLoadObjectBySoftPath(entry.IconPath,function(texture)
             if views[view.pc]~=view or entry.Row~=row or not valid(icon) then return end
             if not valid(texture) then ugcprint('[GlobalHUD] Cannot load icon for '..entry.Name); return end

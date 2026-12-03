@@ -1,6 +1,7 @@
--- 随机陈列物由策划数据表维护；固定奖励沿用原结算配置。
+-- DeskSearchService 查询课桌的随机内容物和固定奖励。
+-- DeskPresentation 与玩家控制器分别用随机行展示模型和提示。
 local classroomGoal = 10
-local libraryKey = 8310000
+local gymKey = 8310000
 local Config = {
     ClassroomProgress = {
         Goal = classroomGoal,
@@ -8,11 +9,11 @@ local Config = {
         CaptureHint = '课桌顺序被打乱了',
         HintSeconds = 2,
         StageTitle = '教室搜查',
-        StageHint = '搜索课桌，收集关键证据',
+        StageHint = '搜索课桌，收集关键线索',
         CompletionTitle = '关键证据已集齐',
-        CompletionBody = '',
+        CompletionBody = '你已经收集到了关键线索，赶紧前往体育馆吧',
         CompletionDisplaySeconds = 2,
-        CompletionRewards = {{ItemId=8310003,Count=1},{ItemId=libraryKey,Count=1}},
+        CompletionRewards = {{ItemId=8310003,Count=1},{ItemId=gymKey,Count=1}},
         TeacherReturn = {
             ArrivalRadius = 75,
             MoveStopRadius = 20,
@@ -39,12 +40,14 @@ local Config = {
 }
 
 local tablePath = 'Data/Table/Customized/Desk/DT_DeskContents'
+-- 读取随机池的全部行。
 local function readRows()
     local rows = UGCGameSystem.GetTableData(tablePath)
     if rows == nil then ugcprint('[DeskSearch] ERROR: cannot read '..tablePath) end
     return rows
 end
 
+-- 根据结果标识获取固定奖励或随机内容物配置。
 function Config.GetOutcome(id)
     if not id then return nil end
     if Config.Outcomes[id] then return Config.Outcomes[id] end
@@ -53,9 +56,10 @@ function Config.GetOutcome(id)
         ugcprint('[DeskSearch] ERROR: missing '..tablePath..' row '..tostring(id))
         return nil
     end
-    return {ContentRow=row, Effects={{Audience='Searcher', Text=row.Tip}}}
+    return {ContentRow=row}
 end
 
+-- 从启用的数据行按正权重抽取一个结果。
 function Config.Roll(poolId, random)
     if poolId and poolId ~= '' and poolId ~= 'Default' then return nil end
     local rows = readRows()

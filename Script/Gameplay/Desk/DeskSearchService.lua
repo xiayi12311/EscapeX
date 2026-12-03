@@ -1,4 +1,6 @@
--- Engine adapter. Public entry points are server-only; no client RPC is exposed here.
+-- 课桌服务端入口，负责注册、搜索、重置及揭示结算。
+-- DeskSearchManager 管理状态，DeskOutcomeConfig 提供结果，玩家控制器展示提示，
+-- DeskRewards 向参赛玩家发放固定物品。
 local Manager=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskSearchManager')
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
@@ -40,22 +42,32 @@ local function cancelEffect(gm,actor)
     if timer then UGCTimerUtility.RemoveLuaTimer(timer); gm.DeskEffectTimers[actor]=nil end
 end
 
+-- 在揭示时校验开桌事件，再发送随机提示或办理固定奖励。
 local function scheduleEffects(gm,actor,data)
     local outcome=Config.GetOutcome(data.FinalOutcomeId)
     if not outcome then return end
     local hasEffects=outcome.Effects and #outcome.Effects>0
-    if not hasEffects and outcome.ItemId==nil then return end
+    if not outcome.ContentRow and not hasEffects and outcome.ItemId==nil then return end
     cancelEffect(gm,actor)
     gm.DeskEffectTimers[actor]=UGCTimerUtility.CreateLuaTimer(data.RevealOffset or 0.8,function()
         if not valid(gm) or not gm.DeskSearchManager or not valid(actor) then return end
         gm.DeskEffectTimers[actor]=nil
         local current=gm.DeskSearchManager:GetSnapshot(data.DeskId)
         if not current or current.ResetVersion~=data.ResetVersion or current.OpenEventId~=data.OpenEventId then return end
+        -- ******随机陈列物只通知搜索者，固定物品才交给入包服务。******
+        if outcome.ContentRow then
+            local pc=UGCGameSystem.GetPlayerControllerByPlayerKey(data.SearcherPlayerId)
+            if valid(pc) then
+                UnrealNetwork.CallUnrealRPC(pc,pc,'ClientDeskContentFound',data.FinalOutcomeId)
+            end
+            log('Revealed event='..tostring(data.OpenEventId)..' outcome='..tostring(data.FinalOutcomeId))
+            return
+        end
         if outcome.ItemId then
             Rewards.Enqueue(gm,data.OpenEventId,outcome.ItemId,outcome.PickupCount or 1)
         end
         for _,effect in ipairs(outcome.Effects or {}) do
-            -- Text feedback is the initial UI/broadcast implementation; audio resources remain configurable work.
+            -- 处理固定结果关联的文字通知。
             local recipients={}
             if effect.Audience=='All' then recipients=UGCGameSystem.GetAllPlayerController(false)
             else

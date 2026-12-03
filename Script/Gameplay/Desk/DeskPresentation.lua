@@ -1,9 +1,11 @@
--- 客户端根据 BP_SearchableDesk 同步的状态播放开屉动画并展示随机物品。
+-- 客户端根据 BP_SearchableDesk 同步的状态播放开屉动画和空间音效，并展示随机物品。
 -- Begin、Apply、Update、End 对接蓝图的状态复制和生命周期。
 -- DeskOutcomeConfig 提供数据表模型和摆位，DeskClock 提供服务端时间。
 local P={}
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
+-- 给正常网络延迟留出余量，避免恢复中途动画时补播起步声。
+local OpenSoundMaxDelay = 0.25
 -- 判断引擎对象是否仍然有效。
 local function valid(o) return o~=nil and KismetSystemLibrary.IsValid(o) end
 local clockWarned=false
@@ -51,6 +53,17 @@ local function startSequence(a)
     local player=sequence.SequencePlayer
     assert(valid(player) and player:GetLength()>0,'[DeskSearch] 课桌 AS 播放器或时间轴无效')
     return player
+end
+
+-- ******同一开屉事件只在收到新开启时播放一次。******
+local function playOpenSound(a, eventId, elapsed)
+    if not eventId or a.DeskOpenSoundEventId==eventId or elapsed>OpenSoundMaxDelay then return end
+    if not valid(a.DeskOpenSound) or not valid(a.Drawer) then return end
+    a.DeskOpenSoundEventId=eventId
+    local location=a.Drawer:K2_GetComponentLocation()
+    local rotation=a.Drawer:K2_GetComponentRotation()
+    local playingId=UGCSoundManagerSystem.PlaySoundAtLocation(a.DeskOpenSound,location,rotation)
+    if playingId==0 then ugcprint('[DeskSearch] ERROR: cannot play open sound for '..eventId) end
 end
 
 -- 原地采样开合姿态。序列采用保持状态，停止后保留最后求值的位置。
@@ -140,6 +153,7 @@ function P.Apply(a,s)
         openingNow=now()
         if openingNow==nil then ensureTimer(a); return end
     end
+    local hadDeskSnapshot=(a.DeskVisualRevision or 0)>0
     a.DeskVisualSignature=signature; a.DeskVisualVersion=version; a.DeskVisualRevision=s.Revision or 0
     prepareContent(a,s)
     closeUI(a)
@@ -156,6 +170,7 @@ function P.Apply(a,s)
             local length=player:GetLength()
             player:SetPlayRate(length/duration)
             player:JumpToPosition(player:GetPlaybackStartSeconds()+length*elapsed/duration)
+            if hadDeskSnapshot then playOpenSound(a,s.OpenEventId,elapsed) end
         else
             drawerAt(a,true)
         end
