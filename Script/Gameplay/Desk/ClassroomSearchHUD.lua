@@ -1,173 +1,67 @@
-local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
-local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
-local HUD={}
-local current
-local boundPost
-local widgetPath='Asset/UI/WBP_ClassroomSearchHUD.WBP_ClassroomSearchHUD_C'
-local settings=Config.ClassroomProgress
-local goal=settings.Goal
-local refreshSeconds=0.02
+-- 教室玩法的 HUD 适配器。读取 GameState 进度并把教室消息交给通用 HUD。
+local Clock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
+local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig').ClassroomProgress
+local GlobalHUD=UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
+local Classroom={}
+local StageKey='classroom'
 
-local function valid(obj)
-    return obj~=nil and KismetSystemLibrary.IsValid(obj)
+-- 校验 GameState 和开场序列的引擎对象。
+local function valid(object)
+    return object~=nil and KismetSystemLibrary.IsValid(object)
 end
 
-local function updateProgress(c)
+-- 消费一次仍有效的洗牌或教室提示，并同步全队阶段显示。
+local function refresh(pc)
     local state=UGCGameSystem.GetGameState()
-    local progress=valid(state) and state.ClassroomSearchProgress
-    local bound=valid(boundPost)
-    local visible=(bound or (progress and progress.Active and progress.Started and not progress.Completed
-        and not state.ClassAirWallsRemoved)) and not valid(c.pc.StartSequencePlayer)
-    if visible~=c.visible then
-        c.progressPanel:SetVisibility(visible and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
-        c.visible=visible
-    end
-    if not visible then return end
-
-    local count=progress and math.min(progress.Count,goal) or 0
-    if c.count~=count then
-        c.count=count
-        c.counter:SetText(string.format('%d / %d',count,goal))
-        for i,segment in ipairs(c.segments) do
-            segment:SetRenderOpacity(i<=count and 1 or 0)
+    if not valid(state) then return end
+    local progress=state.ClassroomSearchProgress
+    local active=progress and progress.Active and progress.Started and not progress.Completed
+        and not pc.ClassroomHUDCompleted and not state.ClassAirWallsRemoved and not valid(pc.StartSequencePlayer)
+    if not active then
+        if pc.ClassroomHUDCount~=nil then
+            pc.ClassroomHUDCount=nil
+            GlobalHUD.SetStage(pc,StageKey,nil)
         end
-    end
-
-    local hint=c.defaultHint
-    local opacity=1
-    if bound then
-        hint=settings.BoundHint
-    elseif progress and progress.HintUntil then
-        local now=DeskClock.ApproxServerNow(c.pc)
-        if now and now<progress.HintUntil then
-            local remaining=progress.HintUntil-now
-            hint=progress.Hint
-            opacity=math.max(0,math.min(1,remaining/settings.HintFadeSeconds,
-                (settings.HintSeconds-remaining)/settings.HintFadeSeconds))
-        end
-    end
-    if opacity~=c.hintOpacity then
-        c.hint:SetRenderOpacity(opacity)
-        c.hintOpacity=opacity
-    end
-    if hint~=c.hintText then
-        c.hint:SetText(hint)
-        c.hintText=hint
-    end
-end
-
-local function updateCompletion(c)
-    local completion=c.pc.ClassroomSearchCompletion
-    if not completion or c.completionEnded then return end
-    local now=KismetSystemLibrary.GetGameTimeInSeconds(c.pc)
-    completion.StartedAt=completion.StartedAt or now
-    local elapsed=now-completion.StartedAt
-    local duration=settings.CompletionDisplaySeconds
-    if elapsed>=duration then
-        c.completionEnded=true
-        c.completionPanel:SetVisibility(ESlateVisibility.Collapsed)
         return
     end
-
-    if not c.completionVisible then
-        c.completionVisible=true
-        c.completionPanel:SetRenderOpacity(0)
-        c.completionPanel:SetVisibility(ESlateVisibility.HitTestInvisible)
+    local count=math.min(progress.Count,Config.Goal)
+    if count~=pc.ClassroomHUDCount then
+        pc.ClassroomHUDCount=count
+        GlobalHUD.SetStage(pc,StageKey,{Priority=10,Title=Config.StageTitle,
+            CountText=string.format('%d / %d',count,Config.Goal),
+            Hint=Config.StageHint,Percent=count/Config.Goal})
     end
-    local fade=math.min(settings.CompletionFadeSeconds,duration/2)
-    local opacity=fade>0 and math.min(1,elapsed/fade,(duration-elapsed)/fade) or 1
-    c.completionPanel:SetRenderOpacity(math.max(0,opacity))
-    if completion.HasKey and not c.keyShown then
-        c.keyShown=true
-        c.keyText:SetVisibility(ESlateVisibility.HitTestInvisible)
-        local path=UGCItemSystemV2.GetItemIconTextureV2(settings.CompletionKeyItemId)
-        if path then
-            UGCObjectUtility.AsyncLoadObjectBySoftPath(path,function(texture)
-                if current~=c or c.completionEnded or not valid(c.keyIcon) or not valid(texture) then return end
-                c.keyIcon:SetBrushFromTexture(texture,false)
-                c.keyIcon:SetVisibility(ESlateVisibility.HitTestInvisible)
-            end,nil)
-        end
+    if progress.HintUntil and progress.HintUntil~=pc.ClassroomHUDHintUntil then
+        local now=Clock.ApproxServerNow(pc)
+        if not now then return end
+        pc.ClassroomHUDHintUntil=progress.HintUntil
+        if now<progress.HintUntil then GlobalHUD.Text(pc,progress.Hint,Config.HintSeconds) end
     end
 end
 
-local function update(c)
-    updateProgress(c)
-    updateCompletion(c)
+-- 展示两秒的教室完成提示。钥匙和其他奖励由统一入包消息处理。
+function Classroom.Complete(pc)
+    if pc.ClassroomHUDCompleted then return end
+    pc.ClassroomHUDCompleted=true
+    GlobalHUD.SetStage(pc,StageKey,nil)
+    GlobalHUD.Important(pc,Config.CompletionTitle,Config.CompletionBody,Config.CompletionDisplaySeconds)
 end
 
-function HUD.SetBoundPost(post,bound)
-    if bound then boundPost=post elseif boundPost==post then boundPost=nil end
+-- 开始跟踪教室进度，控制器拥有本地定时器。
+function Classroom.Begin(pc)
+    if pc~=UGCGameSystem.GetLocalPlayerController() or pc.ClassroomHUDTimer then return end
+    refresh(pc)
+    pc.ClassroomHUDTimer=UGCTimerUtility.CreateLuaTimer(0.1,function() refresh(pc) end,true,'EscapeX.ClassroomHUD')
 end
 
-function HUD.Complete(pc,hasKey)
-    if pc.ClassroomSearchCompletion then return end
-    pc.ClassroomSearchCompletion={HasKey=hasKey==true or pc.ClassroomSearchKeyReceived==true}
-    if current and current.pc==pc and valid(current.widget) then update(current) end
+-- 停止教室进度跟踪，并从全局 HUD 清除该阶段。
+function Classroom.End(pc)
+    if pc.ClassroomHUDTimer then UGCTimerUtility.RemoveLuaTimer(pc.ClassroomHUDTimer) end
+    pc.ClassroomHUDTimer=nil
+    pc.ClassroomHUDCount=nil
+    pc.ClassroomHUDHintUntil=nil
+    pc.ClassroomHUDCompleted=nil
+    GlobalHUD.SetStage(pc,StageKey,nil)
 end
 
-function HUD.ItemReceived(pc,itemId)
-    if itemId~=settings.CompletionKeyItemId then return end
-    pc.ClassroomSearchKeyReceived=true
-    if pc.ClassroomSearchCompletion then pc.ClassroomSearchCompletion.HasKey=true end
-end
-
-function HUD.Begin(pc)
-    if pc~=UGCGameSystem.GetLocalPlayerController() then return end
-    HUD.End()
-    local c={pc=pc,segments={}}
-    current=c
-    UGCWidgetUtility.CreateWidgetAsync(UGCGameSystem.GetUGCResourcesFullPath(widgetPath),function(widget)
-        if current~=c then
-            if valid(widget) then UGCWidgetUtility.DestroyWidget(widget) end
-            return
-        end
-        if not valid(widget) then
-            ugcprint('[ClassroomSearchHUD] failed to create classroom widget')
-            HUD.End(pc)
-            return
-        end
-        c.widget=widget
-        ugcprint('[ClassroomSearchHUD] Created')
-        widget:AddToViewport(15)
-        ugcprint('[ClassroomSearchHUD] Attached')
-        c.counter=widget:GetWidgetFromName('ProgressCount')
-        c.hint=widget:GetWidgetFromName('ProgressHint')
-        c.progressPanel=widget:GetWidgetFromName('PanelLayout')
-        c.completionPanel=widget:GetWidgetFromName('CompletionPanel')
-        c.keyText=widget:GetWidgetFromName('CompletionKeyText')
-        c.keyIcon=widget:GetWidgetFromName('CompletionKeyIcon')
-        local row=widget:GetWidgetFromName('SegmentRow')
-        if valid(row) and row:GetChildrenCount()==goal then
-            for i=1,goal do
-                c.segments[i]=widget:GetWidgetFromName(string.format('SegmentFill_%02d',i))
-                if not valid(c.segments[i]) then break end
-            end
-        end
-        if not (valid(c.counter) and valid(c.hint) and valid(c.progressPanel) and #c.segments==goal
-            and valid(c.segments[goal]) and valid(c.completionPanel) and valid(c.keyText) and valid(c.keyIcon)) then
-            ugcprint('[ClassroomSearchHUD] missing progress controls or segment count mismatch')
-            HUD.End(pc)
-            return
-        end
-        ugcprint('[ClassroomSearchHUD] Progress controls bound')
-        c.defaultHint=c.hint:GetText()
-        c.hintText=c.defaultHint
-        c.visible=false
-        c.progressPanel:SetVisibility(ESlateVisibility.Collapsed)
-        c.completionPanel:SetVisibility(ESlateVisibility.Collapsed)
-        widget:SetVisibility(ESlateVisibility.HitTestInvisible)
-        update(c)
-        c.timer=UGCTimerUtility.CreateLuaTimer(refreshSeconds,function() update(c) end,true,'EscapeX.ClassroomSearchHUD')
-    end)
-end
-
-function HUD.End(pc)
-    local c=current
-    if not c or (pc and pc~=c.pc) then return end
-    current=nil
-    if c.timer then UGCTimerUtility.RemoveLuaTimer(c.timer) end
-    if valid(c.widget) then UGCWidgetUtility.DestroyWidget(c.widget) end
-end
-
-return HUD
+return Classroom

@@ -1,11 +1,21 @@
--- Local-controller owned screen HUD for wave status and Boss health.
+-- 守点客户端适配器。波次数据进入全局阶段 HUD，原有 Boss 血条继续单独挂载。
 local World = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWorldPoints')
 local Catalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
+local GlobalHUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local M = {}
+local StageKey = 'zombie-defense'
+local EventText = {
+    BossAppeared = {'变异班主任已出现','守点波次已完成'},
+    BossDefeated = {'变异班主任已击败'},
+    Completed = {'守点完成'},
+    Failed = {'守点失败'},
+}
 M.Config = {WidgetClassPath='Asset/UI/ZombieSurvival/WBP_ZS_StatusHUD.WBP_ZS_StatusHUD_C',
     RefreshSeconds=0.2, ZOrder=15}
 local current
+-- 校验启动点、Boss 和 HUD 控件的引擎引用。
 local function valid(o) return o and KismetSystemLibrary.IsValid(o) end
+-- 从本地已同步的 Boss 身上读取血量比例。
 local function bossHealthPercent(c)
     local boss = c.boss
     if not valid(boss) or not UGCGenericCharacterSystem.IsAlive(boss) then
@@ -26,29 +36,48 @@ local function bossHealthPercent(c)
     return math.min(1, health / maxHealth)
 end
 
-function M.Update()
-    local c = current
-    if not c or not valid(c.widget) then return end
-    local rows = {}
+-- 从每个启动点读取复制快照，按遭遇和事件去重。
+local function updateDefenseStage(c)
+    local stage, stageId
     for _, point in ipairs(UGCActorComponentUtility.GetAllActorsOfClass(c.pc,c.class)) do
-        if valid(point) and point.Enabled == true and point.DefenseStarted == true
-            and type(point.DefenseStatusText) == 'string' and point.DefenseStatusText ~= '' then
-            rows[#rows+1] = {id=tostring(point.EncounterId),text=point.DefenseStatusText}
+        local active=valid(point) and point.Enabled==true and point.DefenseStarted==true
+        if active then
+            local data=point.DefenseHUDState
+            if data and data.Phase then
+                local id=tostring(point.EncounterId)
+                if not stage or id<stageId then stage,stageId=data,id end
+                local event=EventText[data.Event]
+                local seen=c.seen[point]
+                if event and (not seen or seen.run~=data.RunId or seen.event~=data.Event) then
+                    c.seen[point]={run=data.RunId,event=data.Event}
+                    GlobalHUD.Important(c.pc,event[1],event[2])
+                end
+            end
+        elseif valid(point) then
+            c.seen[point]=nil
         end
     end
-    table.sort(rows,function(a,b)return a.id < b.id end)
-    local lines = {}
-    for _, row in ipairs(rows) do lines[#lines+1] = row.text end
-    local text = table.concat(lines,'\n')
-    if text ~= c.text then c.widget:SetStatus(text);c.text = text end
+    local count=stage and stage.CountText
+    local percent=stage and stage.Percent
+    if stageId==c.stageId and count==c.count and percent==c.percent then return end
+    c.stageId,c.count,c.percent=stageId,count,percent
+    GlobalHUD.SetStage(c.pc,StageKey,stage and {Priority=20,Title='守点',CountText=count,Percent=percent} or nil)
+end
+
+-- 更新守点阶段和原有独立的 Boss 血条。
+function M.Update()
+    local c = current
+    if not c then return end
+    updateDefenseStage(c)
+    if not valid(c.widget) then return end
     local bossPercent = bossHealthPercent(c)
     if bossPercent ~= c.bossPercent then
         c.widget:SetBossHealth(bossPercent)
         c.bossPercent = bossPercent
     end
-    c.widget:SetVisibility((text ~= '' or bossPercent ~= nil)
-        and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    c.widget:SetVisibility(bossPercent ~= nil and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
 end
+-- 启动客户端守点适配器并创建原有 Boss 血条控件。
 function M.Begin(pc)
     if pc ~= UGCGameSystem.GetLocalPlayerController() then return false end
     if current then M.End() end
@@ -57,8 +86,9 @@ function M.Begin(pc)
     local bossPath = Catalog.BossEncounters.DefenseMainTest.ClassPath
     local bossClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(bossPath))
     assert(bossClass, '[ZombieHUD] Boss class unavailable')
-    local c = {pc=pc,class=class,bossClass=bossClass}
+    local c = {pc=pc,class=class,bossClass=bossClass,seen=setmetatable({}, {__mode='k'})}
     current = c
+    c.timer = UGCTimerUtility.CreateLuaTimer(M.Config.RefreshSeconds,M.Update,true)
     UGCWidgetUtility.CreateWidgetAsync(UGCGameSystem.GetUGCResourcesFullPath(M.Config.WidgetClassPath),function(widget)
         if current ~= c then
             if valid(widget) then UGCWidgetUtility.DestroyWidget(widget) end
@@ -68,15 +98,17 @@ function M.Begin(pc)
         c.widget = widget
         widget:SetVisibility(ESlateVisibility.Collapsed)
         widget:AddToViewport(M.Config.ZOrder)
+        widget:SetStatus('')
         M.Update()
-        c.timer = UGCTimerUtility.CreateLuaTimer(M.Config.RefreshSeconds,M.Update,true)
     end)
     return true
 end
+-- 移除守点阶段并销毁本地 Boss 血条实例。
 function M.End(pc)
     local c = current
     if not c or (pc and pc ~= c.pc) then return end
     current = nil
+    GlobalHUD.SetStage(c.pc,StageKey,nil)
     if c.timer then UGCTimerUtility.RemoveLuaTimer(c.timer) end
     if valid(c.widget) then UGCWidgetUtility.DestroyWidget(c.widget) end
 end

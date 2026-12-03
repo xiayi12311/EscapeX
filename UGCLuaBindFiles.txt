@@ -134,6 +134,8 @@ Script/UI/Backpack/WBP_BackPackPanel.lua
 Script/UI/EnemyArrow/HTArrowConfig.lua
 Script/UI/EnemyArrow/HTArrowState.lua
 Script/UI/EnemyArrow/WBP_HTEnemyArrow.lua
+Script/UI/GlobalHUD/HUD.lua
+Script/UI/GlobalHUD/WBP_GlobalGameHUD.lua
 Script/UI/Hospital/HospitalShopData.lua
 Script/UI/Hospital/HospitalShopPage.lua
 Script/UI/Hospital/WBP_CommodityIntro.lua

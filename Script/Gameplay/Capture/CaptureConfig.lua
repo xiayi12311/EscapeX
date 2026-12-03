@@ -1,5 +1,6 @@
 -- Pure data for the capture/imprisonment state machine. No engine access.
 local C = {}
+C.BoundNotice = {Title='你被绑住了!', Body='等待队友帮助或等待自行解救', Seconds=2}
 
 -- Monster-side values are mirrored as HT* keys in HTCommon.M.Defaults so that a
 -- blueprint variable of the same name can override them per monster instance.

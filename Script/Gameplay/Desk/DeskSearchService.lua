@@ -151,9 +151,7 @@ local function finishClassroom(gm,data)
         if valid(pc) then
             local key=UGCGameSystem.GetPlayerKeyByPlayerController(pc)
             if key and key>=0 and not UGCPlayerStateSystem.IsExit(key) then
-                local pawn=UGCGameSystem.GetPlayerPawnByPlayerKey(key)
-                local hasKey=valid(pawn) and Inventory.Count(pawn,settings.CompletionKeyItemId)>0
-                UnrealNetwork.CallUnrealRPC(pc,pc,'ClientClassroomSearchCompleted',hasKey)
+                UnrealNetwork.CallUnrealRPC(pc,pc,'ClientClassroomSearchCompleted')
             end
         end
     end

@@ -1,0 +1,244 @@
+-- 通用本地 HUD 模块。玩家控制器调用 Begin/End，玩法用 SetStage、
+-- Important、Text、Item 推送状态或消息。所有控件和排版归 GlobalHUD 的 UMG 资产。
+local HUD = {}
+local Config = {
+    MainWidget = 'Asset/UI/GlobalHUD/WBP_GlobalGameHUD.WBP_GlobalGameHUD_C',
+    ItemWidget = 'Asset/UI/GlobalHUD/WBP_ItemNotice.WBP_ItemNotice_C',
+    Layer = 15,
+    TickSeconds = 0.025,
+    FadeSeconds = 0.2,
+    ImportantSeconds = 2,
+    TextSeconds = 2.8,
+    ItemSeconds = 2.8,
+    MaxVisibleItems = 4,
+}
+local views = setmetatable({}, {__mode='k'})
+
+-- 判断一个 Lua 引用是否仍是有效的 UE 对象。
+local function valid(object)
+    return object ~= nil and KismetSystemLibrary.IsValid(object)
+end
+
+-- 获取本地会话。允许 Begin 前到达的复制事件先写进队列。
+local function viewFor(pc)
+    if not valid(pc) or pc ~= UGCGameSystem.GetLocalPlayerController() then return nil end
+    local view = views[pc]
+    if not view then
+        view = {pc=pc, stages={}, important={Queue={}}, text={Queue={}}, pendingItems={}, items={}}
+        views[pc] = view
+    end
+    return view
+end
+
+-- 注册、更新或清除一个玩法的阶段。多个玩法重叠时选优先级最高的阶段。
+function HUD.SetStage(pc, key, stage)
+    local view = viewFor(pc)
+    if view then view.stages[key] = stage end
+end
+
+-- 发送中央重要提示，标题和说明独立排版。
+function HUD.Important(pc, title, body, seconds)
+    local view = viewFor(pc)
+    if view then
+        local queue = view.important.Queue
+        queue[#queue+1] = {Title=title, Body=body or '', Seconds=seconds or Config.ImportantSeconds}
+    end
+end
+
+-- 发送底部纯文字提示，按接收顺序显示。
+function HUD.Text(pc, text, seconds)
+    local view = viewFor(pc)
+    if view and type(text)=='string' and text~='' then
+        local queue = view.text.Queue
+        queue[#queue+1] = {Title=text, Seconds=seconds or Config.TextSeconds}
+    end
+end
+
+-- 发送实际入包数量。图标、名称由调用方提供，组件同样适用于其他物品系统。
+function HUD.Item(pc, name, count, iconPath)
+    local view = viewFor(pc)
+    if view then
+        local queue = view.pendingItems
+        queue[#queue+1] = {Name=name, Count=count, IconPath=iconPath}
+    end
+end
+
+-- 获取淡入、停留和淡出的当前透明度。
+local function opacity(entry, now)
+    local elapsed = now-entry.StartedAt
+    local fade = math.min(Config.FadeSeconds,entry.Seconds/2)
+    return math.max(0,math.min(1,elapsed/fade,(entry.Seconds-elapsed)/fade))
+end
+
+-- 更新固定的屏幕区域，只在当前展示结束后再取队首。
+local function updateMessage(channel, now)
+    local entry = channel.Active
+    if entry and now >= entry.StartedAt+entry.Seconds then
+        channel.Active = nil
+        channel.Panel:SetVisibility(ESlateVisibility.Collapsed)
+    end
+    if not channel.Active and #channel.Queue>0 then
+        entry = table.remove(channel.Queue,1)
+        entry.StartedAt = now
+        channel.Active = entry
+        channel.Title:SetText(entry.Title)
+        if channel.Body then
+            channel.Body:SetText(entry.Body)
+            channel.Body:SetVisibility(entry.Body~='' and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+        end
+        channel.Panel:SetRenderOpacity(0)
+        channel.Panel:SetVisibility(ESlateVisibility.HitTestInvisible)
+    end
+    if channel.Active then channel.Panel:SetRenderOpacity(opacity(channel.Active,now)) end
+end
+
+-- 应用当前优先级最高的阶段。一条文本和进度比例可独立更新。
+local function updateStage(view)
+    local stage, stageKey
+    for key, candidate in pairs(view.stages) do
+        if not stage or candidate.Priority>stage.Priority or (candidate.Priority==stage.Priority and key<stageKey) then
+            stage,stageKey=candidate,key
+        end
+    end
+    if stage==view.lastStage then return end
+    view.lastStage=stage
+    local w=view.controls
+    w.PanelLayout:SetVisibility(stage and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    if not stage then return end
+    w.Title:SetText(stage.Title)
+    w.CountText:SetText(stage.CountText or '')
+    w.ProgressHint:SetText(stage.Hint or '')
+    w.ProgressHint:SetVisibility(stage.Hint and stage.Hint~='' and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    local value=stage.Percent
+    w.StageProgress:SetVisibility(value~=nil and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    if value~=nil then
+        w.StageProgress:SetPercent(math.max(0,math.min(1,value)))
+        w.StageProgress:SetFillColorAndOpacity(stage.Color or view.defaultFill)
+    end
+end
+
+-- 创建一条无边框的物品 UMG。异步图标只更新仍在队列里的当前行。
+local function addItem(view, entry, now)
+    local row=UserWidget.NewWidgetObjectBP(view.pc,view.itemClass)
+    if not valid(row) then ugcprint('[GlobalHUD] Cannot create item notification'); return end
+    row:SetRenderOpacity(0)
+    local slot=view.controls.ItemNotices:AddChildToVerticalBox(row)
+    if not valid(slot) then
+        ugcprint('[GlobalHUD] Cannot attach item row to VerticalBox')
+        UGCWidgetUtility.DestroyWidget(row)
+        return
+    end
+    local name=row:GetWidgetFromName('ItemName')
+    local count=row:GetWidgetFromName('ItemCount')
+    local icon=row:GetWidgetFromName('RewardIcon')
+    if not (valid(name) and valid(count) and valid(icon)) then
+        ugcprint('[GlobalHUD] Missing ItemName, ItemCount or RewardIcon')
+        row:RemoveFromParent()
+        UGCWidgetUtility.DestroyWidget(row)
+        return
+    end
+    name:SetText(entry.Name)
+    count:SetText('×'..tostring(entry.Count))
+    icon:SetVisibility(ESlateVisibility.Hidden)
+    local gap=view.controls.ItemSpacing.Slot:GetSize().Y
+    slot:SetPadding({Left=0,Top=0,Right=0,Bottom=gap})
+    entry.Row=row
+    entry.StartedAt=now
+    entry.Seconds=Config.ItemSeconds
+    view.items[#view.items+1]=entry
+    if entry.IconPath then
+        UGCObjectUtility.AsyncLoadObjectBySoftPath(entry.IconPath,function(texture)
+            if views[view.pc]~=view or entry.Row~=row or not valid(icon) then return end
+            if not valid(texture) then ugcprint('[GlobalHUD] Cannot load icon for '..entry.Name); return end
+            icon:SetBrushFromTexture(texture,false)
+            icon:SetVisibility(ESlateVisibility.HitTestInvisible)
+        end,nil)
+    end
+end
+
+-- 分别更新每条物品消息。满载时新消息等空出位置，以免截断淡出。
+local function updateItems(view,now)
+    for index=#view.items,1,-1 do
+        local entry=view.items[index]
+        if now>=entry.StartedAt+entry.Seconds then
+            local row=entry.Row
+            entry.Row=nil
+            if valid(row) then
+                row:RemoveFromParent()
+                UGCWidgetUtility.DestroyWidget(row)
+            end
+            table.remove(view.items,index)
+        else
+            entry.Row:SetRenderOpacity(opacity(entry,now))
+        end
+    end
+    if not view.itemClass then return end
+    while #view.items<Config.MaxVisibleItems and #view.pendingItems>0 do
+        addItem(view,table.remove(view.pendingItems,1),now)
+    end
+end
+
+-- 初始化主界面并绑定四个区域，定时器只负责消息动效和已有控件更新。
+function HUD.Begin(pc)
+    local view=viewFor(pc)
+    if not view or view.loading or view.widget then return end
+    view.loading=true
+    UGCWidgetUtility.CreateWidgetAsync(UGCGameSystem.GetUGCResourcesFullPath(Config.MainWidget),function(widget)
+        if views[pc]~=view then
+            if valid(widget) then UGCWidgetUtility.DestroyWidget(widget) end
+            return
+        end
+        view.loading=false
+        if not valid(widget) then ugcprint('[GlobalHUD] Cannot load main widget'); return end
+        view.widget=widget
+        widget:AddToViewport(Config.Layer)
+        local w={}
+        for _, name in ipairs({'PanelLayout','Title','CountText','ProgressHint','StageProgress',
+            'CompletionPanel','CompletionTitle','CompletionBody','TextNotice','TextNoticeLabel','ItemNotices','ItemSpacing'}) do
+            w[name]=widget:GetWidgetFromName(name)
+            if not valid(w[name]) then
+                ugcprint('[GlobalHUD] Missing required widget '..name)
+                HUD.End(pc)
+                return
+            end
+        end
+        view.controls=w
+        local fill=w.StageProgress.FillColorAndOpacity
+        view.defaultFill={R=fill.R,G=fill.G,B=fill.B,A=fill.A}
+        view.important.Panel,view.important.Title,view.important.Body=w.CompletionPanel,w.CompletionTitle,w.CompletionBody
+        view.text.Panel,view.text.Title=w.TextNotice,w.TextNoticeLabel
+        w.PanelLayout:SetVisibility(ESlateVisibility.Collapsed)
+        w.CompletionPanel:SetVisibility(ESlateVisibility.Collapsed)
+        w.TextNotice:SetVisibility(ESlateVisibility.Collapsed)
+        view.itemClass=UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(Config.ItemWidget))
+        if not valid(view.itemClass) then view.itemClass=nil; ugcprint('[GlobalHUD] Cannot load item widget class') end
+        -- ****** 同一个 HUD 实例只由本地控制器持有，离局时清除队列与动画。 ******
+        view.timer=UGCTimerUtility.CreateLuaTimer(Config.TickSeconds,function()
+            local now=UGCGameSystem.GetTimeSeconds(pc)
+            updateStage(view)
+            updateMessage(view.important,now)
+            updateMessage(view.text,now)
+            updateItems(view,now)
+        end,true,'EscapeX.GlobalHUD')
+    end)
+end
+
+-- 清理本地会话以及尚未完成的动效和回调所有权。
+function HUD.End(pc)
+    local view=views[pc]
+    if not view then return end
+    views[pc]=nil
+    if view.timer then UGCTimerUtility.RemoveLuaTimer(view.timer) end
+    for _, entry in ipairs(view.items) do
+        if valid(entry.Row) then
+            entry.Row:RemoveFromParent()
+            UGCWidgetUtility.DestroyWidget(entry.Row)
+        end
+    end
+    if valid(view.widget) then
+        view.widget:RemoveFromParent()
+        UGCWidgetUtility.DestroyWidget(view.widget)
+    end
+end
+
+return HUD

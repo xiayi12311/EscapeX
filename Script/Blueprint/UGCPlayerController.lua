@@ -9,7 +9,7 @@ local DeskSearch=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskSearchServic
 local InventoryHUD=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryHUD')
 local InventoryActions=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryActions')
 local InventoryWeapons=UGCGameSystem.UGCRequire('Script.utils.HospitalWeaponBar')
-local DeskRewardToast=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskRewardToast')
+local GlobalHUD=UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local Capture=UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureService')
 local Focus=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskFocusPresentation')
 local ClassroomHUD=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.ClassroomSearchHUD')
@@ -34,6 +34,7 @@ local PlayerController={}
 -- Monitor comment for the measured pawn-hook failure).
 function PlayerController:ReceiveBeginPlay()
     PlayerController.SuperClass.ReceiveBeginPlay(self)
+    GlobalHUD.Begin(self)
     InventoryHUD.Begin(self)
     Focus.Monitor()
     PushPullFocus.Monitor()
@@ -49,7 +50,6 @@ end
 function PlayerController:ReceiveEndPlay(reason)
     InventoryHUD.End(self)
     InventoryWeapons.CancelSwitch(self)
-    DeskRewardToast.End(self)
     PushPullPresentation.StopMonitor()
     PushPullFocus.StopMonitor()
     ZombieStartFocus.End(self)
@@ -57,6 +57,7 @@ function PlayerController:ReceiveEndPlay(reason)
     ZombieBoardFocus.End(self)
     ZombieWaveHUD.End(self)
     ClassroomHUD.End(self)
+    GlobalHUD.End(self)
     FirstPerson.StopLocal(self)
     StartSequence.StopLocal(self)
     PlayerController.SuperClass.ReceiveEndPlay(self,reason)
@@ -114,7 +115,7 @@ function PlayerController:RPC_Client_PopupTip(text)
 end
 
 function PlayerController:ClientSchoolTip(text)
-    if self==UGCGameSystem.GetLocalPlayerController() then DeskRewardToast.Text(self,text) end
+    if self==UGCGameSystem.GetLocalPlayerController() then GlobalHUD.Text(self,text) end
 end
 
 function PlayerController:ServerRequestBossBreakShot(point, weapon, shotId, x, y, z, dx, dy, dz, cx, cy, cz)
@@ -208,15 +209,22 @@ function PlayerController:ServerRequestDeskSearch(desk, sequence)
     end
 end
 
-function PlayerController:ClientClassroomSearchCompleted(hasKey)
-    if self==UGCGameSystem.GetLocalPlayerController() then ClassroomHUD.Complete(self,hasKey) end
+-- 把教室结算事件交给通用 HUD 的中央重要提示。
+function PlayerController:ClientClassroomSearchCompleted()
+    if self==UGCGameSystem.GetLocalPlayerController() then ClassroomHUD.Complete(self) end
 end
 
+-- 把服务端确认入包的奖励转为通用物品行。
 function PlayerController:ClientDeskRewardReceived(itemId,count)
-    if self==UGCGameSystem.GetLocalPlayerController() then
-        ClassroomHUD.ItemReceived(self,itemId)
-        DeskRewardToast.Receive(self,itemId,count)
+    if self~=UGCGameSystem.GetLocalPlayerController() then return end
+    local name=UGCItemSystemV2.GetItemNameV2(itemId)
+    if not name or name=='' then
+        ugcprint('[GlobalHUD] Missing reward name for item '..tostring(itemId))
+        name=tostring(itemId)
     end
+    local icon=UGCItemSystemV2.GetItemIconTextureV2(itemId)
+    if not icon then ugcprint('[GlobalHUD] Missing reward icon for item '..tostring(itemId)) end
+    GlobalHUD.Item(self,name,count,icon)
 end
 
 function PlayerController:ClientDeskSearchRejected(sequence,reason)

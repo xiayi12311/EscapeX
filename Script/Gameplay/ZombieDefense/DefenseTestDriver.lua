@@ -19,6 +19,7 @@ function M.Stop(gm)
     for _, run in pairs(runs) do UGCTimerUtility.RemoveLuaTimer(run.Timer) end
     owners[gm] = nil
 end
+-- 生成守点阶段显示数据。排队、颜色和布局由客户端 HUD 决定。
 local function publish(point, snapshot, reason, now)
     if not valid(point) then return end
     local text
@@ -34,7 +35,22 @@ local function publish(point, snapshot, reason, now)
     elseif snapshot.State == 'Succeeded' then
         text = snapshot.BossState == 'Active' and '变异班主任已出现' or '全部波次完成'
     elseif snapshot.State == 'Failed' then text = '已失败' end
-    point.DefenseStatusText = text or snapshot.State
+    text=text or snapshot.State
+    point.DefenseStatusText=text
+    local phase=reason and 'Error' or snapshot.State
+    local event=phase=='Succeeded' and (snapshot.BossState=='Active' and 'BossAppeared' or 'Completed')
+        or (phase=='Failed' and 'Failed') or nil
+    local runId=snapshot and snapshot.InstanceId
+    local ratio
+    if snapshot and type(snapshot.WaveIndex)=='number' and type(snapshot.WaveCount)=='number'
+        and snapshot.WaveCount>0 then
+        ratio=snapshot.WaveIndex/snapshot.WaveCount
+    end
+    local previous=point.DefenseHUDState
+    if not previous or previous.CountText~=text or previous.Percent~=ratio or previous.Phase~=phase
+        or previous.RunId~=runId or previous.Event~=event then
+        point.DefenseHUDState={Phase=phase,RunId=runId,CountText=text,Percent=ratio,Event=event}
+    end
 end
 function M.Start(gm, point, instanceId, count)
     assert(valid(gm) and gm:HasAuthority(), 'DEFENSE_SERVER_ONLY')
@@ -63,7 +79,12 @@ function M.Start(gm, point, instanceId, count)
             -- Reached only when the setting/map changes mid-run. Stop advancing and say
             -- so; the encounter keeps its roster and can be settled by an explicit
             -- ShutdownZombieDefense. No fake victory/failure is invented here.
-            if valid(point) then point.DefenseStatusText = '自动推进已停止，需重开遭遇' end
+            if valid(point) and point.DefenseStatusText~='自动推进已停止，需重开遭遇' then
+                point.DefenseStatusText='自动推进已停止，需重开遭遇'
+                local previous=point.DefenseHUDState or {}
+                point.DefenseHUDState={Phase='Stopped',RunId=previous.RunId,CountText=point.DefenseStatusText,
+                    Percent=previous.Percent}
+            end
             M.Stop(gm);return
         end
         -- Authoritative team result is evaluated before the offline pause: a roster
@@ -73,7 +94,12 @@ function M.Start(gm, point, instanceId, count)
         -- more enemies onto an empty map. The encounter stays open for the reconnect,
         -- which is what the approved disconnect rule asks for.
         if not teamFailed and Team.Online(gm,encounter) == 0 then
-            if valid(point) then point.DefenseStatusText = '等待玩家重连' end
+            if valid(point) and point.DefenseStatusText~='等待玩家重连' then
+                point.DefenseStatusText='等待玩家重连'
+                local previous=point.DefenseHUDState or {}
+                point.DefenseHUDState={Phase='Paused',RunId=previous.RunId,CountText=point.DefenseStatusText,
+                    Percent=previous.Percent}
+            end
             return
         end
         -- Consume final deaths first, but only commit victory on a later timer tick

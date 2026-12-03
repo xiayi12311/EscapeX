@@ -90,7 +90,10 @@ local function spawnBoss(context, run)
         if run.Boss ~= defeated or run.BossState ~= 'Active' then return end
         run.BossState = 'Defeated'
         if KismetSystemLibrary.IsValid(run.StartPoint) then
-            run.StartPoint.DefenseStatusText = '变异班主任已击败'
+            local point=run.StartPoint
+            point.DefenseStatusText='变异班主任已击败'
+            point.DefenseHUDState={Phase='Succeeded',RunId=run.Session.InstanceId,CountText=point.DefenseStatusText,
+                Percent=1,Event='BossDefeated'}
         end
     end)
     if not actor then
@@ -584,6 +587,7 @@ function Service:Shutdown(resetForGM)
         if resetForGM and KismetSystemLibrary.IsValid(run.StartPoint) then
             run.StartPoint.DefenseStarted = false
             run.StartPoint.DefenseStatusText = ''
+            run.StartPoint.DefenseHUDState = {}
         end
     end
     for _, barricade in pairs(self.Barricades) do

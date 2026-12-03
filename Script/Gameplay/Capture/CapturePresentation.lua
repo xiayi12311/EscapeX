@@ -5,7 +5,7 @@
 local Camera = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureCamera')
 local StruggleUI = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.StrugglePresentation')
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureConfig')
-local ClassroomHUD = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.ClassroomSearchHUD')
+local GlobalHUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local Focus = UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskFocusPresentation')
 local P = {}
 
@@ -13,6 +13,7 @@ local LOG = '[HTCapture]'
 local function log(t) ugcprint(LOG .. ' client ' .. tostring(t)) end
 local function valid(o) return o ~= nil and KismetSystemLibrary.IsValid(o) end
 
+local notifiedBinds = setmetatable({}, {__mode='k'})
 local holding = nil          -- {actor = carrier, kind = 'carry'|'bind'}
 local applied = {}           -- actor -> highest revision consumed
 local appliedSession = {}    -- actor -> session that produced it
@@ -273,7 +274,17 @@ function P.Bind(actor, state)
     if not valid(actor) then return end
     if not accepts(actor, state) then return end
     Focus.PostChanged(actor,state)
-    ClassroomHUD.SetBoundPost(actor,wants(state,'Imprisoned'))
+    local bound=wants(state,'Imprisoned')
+    if bound then
+        local session=state.SessionId or state.PlayerKey
+        if notifiedBinds[actor]~=session then
+            notifiedBinds[actor]=session
+            GlobalHUD.Important(UGCGameSystem.GetLocalPlayerController(),
+                Config.BoundNotice.Title,Config.BoundNotice.Body,Config.BoundNotice.Seconds)
+        end
+    else
+        notifiedBinds[actor]=nil
+    end
     StruggleUI.Update(actor, state)
     if wants(state, {'Imprisoned'}) then
         Camera.Start(actor, 'bind')
@@ -288,7 +299,7 @@ end
 
 function P.End(actor)
     Focus.PostChanged(actor,nil)
-    ClassroomHUD.SetBoundPost(actor,false)
+    notifiedBinds[actor]=nil
     StruggleUI.End(actor)
     Camera.Stop(actor)
     stopCarryAnimation(actor)
