@@ -1,4 +1,11 @@
 ---@class Run_C:AActor
+---@field StaticMesh5 UStaticMeshComponent
+---@field StaticMesh4 UStaticMeshComponent
+---@field StaticMesh3 UStaticMeshComponent
+---@field StaticMesh1 UStaticMeshComponent
+---@field StaticMesh UStaticMeshComponent
+---@field CG026_Racing_Dunzi UStaticMeshComponent
+---@field Outside_Container_06 UStaticMeshComponent
 ---@field BP_ASBoxTrigger3 BP_ASBoxTrigger_C
 ---@field Run1Sequence3 UActorSequenceComponent
 ---@field BP_ASBoxTrigger2 BP_ASBoxTrigger_C
@@ -10,9 +17,6 @@
 ---@field Run1SkeletalMesh USkeletalMeshComponent
 ---@field BP_ASBoxTrigger1 BP_ASBoxTrigger_C
 ---@field ActorSequence2 UActorSequenceComponent
----@field StaticMesh2 UStaticMeshComponent
----@field StaticMesh1 UStaticMeshComponent
----@field Cube2 UStaticMeshComponent
 ---@field BP_ASBoxTrigger BP_ASBoxTrigger_C
 ---@field ASBoxTrigger BP_ASBoxTrigger_C
 ---@field ActorSequence1 UActorSequenceComponent
