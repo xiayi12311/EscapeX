@@ -1,5 +1,5 @@
--- 通用本地 HUD 模块。玩家控制器调用 Begin/End，玩法用 SetStage、
--- Important、Text、Item 推送状态或消息。所有控件和排版归 GlobalHUD 的 UMG 资产。
+-- 通用本地 HUD 模块。玩家控制器调用 Begin/End，玩法可更新阶段、阶段提示倒计时或推送消息。
+-- 既有提示的排版和数字样式由 GlobalHUD 的 UMG 资产控制。
 local HUD = {}
 local Config = {
     MainWidget = 'Asset/UI/GlobalHUD/WBP_GlobalGameHUD.WBP_GlobalGameHUD_C',
@@ -34,6 +34,27 @@ end
 function HUD.SetStage(pc, key, stage)
     local view = viewFor(pc)
     if view then view.stages[key] = stage end
+end
+
+-- 用剩余秒数临时覆盖当前阶段的提示。传 nil 只清除来自同一对象的倒计时。
+function HUD.SetStageHintCountdown(pc, source, session, seconds, suffix)
+    if seconds == nil then
+        local view = pc and views[pc]
+        if view and view.stageCountdown and view.stageCountdown.Source == source then
+            view.stageCountdown = nil
+        end
+        return
+    end
+    local view = viewFor(pc)
+    if not view then return end
+    local deadline = UGCGameSystem.GetTimeSeconds(pc)+seconds
+    local current = view.stageCountdown
+    -- 同一次囚禁的后续复制可能经历更长的网络延迟，避免倒计时跳回较大的值。
+    if current and current.Source == source and current.Session == session then
+        current.Deadline = math.min(current.Deadline, deadline)
+    else
+        view.stageCountdown = {Source=source, Session=session, Deadline=deadline, Suffix=suffix}
+    end
 end
 
 -- 发送中央重要提示，标题和说明独立排版。
@@ -92,14 +113,28 @@ local function updateMessage(channel, now)
     if channel.Active then channel.Panel:SetRenderOpacity(opacity(channel.Active,now)) end
 end
 
--- 应用当前优先级最高的阶段。一条文本和进度比例可独立更新。
-local function updateStage(view)
+-- 更新已有的提示文字。倒计时结束后直接取当前阶段的提示，包括期间收到的阶段更新。
+local function updateStageHint(view, stage, now)
+    local hint = (stage.Hint or ''):gsub('&','&amp;'):gsub('<','&lt;'):gsub('>','&gt;')
+    local countdown = view.stageCountdown
+    if countdown and now < countdown.Deadline then
+        hint = string.format('<CountdownNumber>%d</>%s', math.ceil(countdown.Deadline-now), countdown.Suffix)
+    end
+    if hint == view.lastStageHint then return end
+    view.lastStageHint = hint
+    view.controls.ProgressHint:SetText(hint)
+    view.controls.ProgressHint:SetVisibility(hint~='' and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+end
+
+-- 应用当前优先级最高的阶段。计数和进度条只在阶段内容更新时重画。
+local function updateStage(view, now)
     local stage, stageKey
     for key, candidate in pairs(view.stages) do
         if not stage or candidate.Priority>stage.Priority or (candidate.Priority==stage.Priority and key<stageKey) then
             stage,stageKey=candidate,key
         end
     end
+    if stage then updateStageHint(view,stage,now) end
     if stage==view.lastStage then return end
     view.lastStage=stage
     local w=view.controls
@@ -107,8 +142,6 @@ local function updateStage(view)
     if not stage then return end
     w.Title:SetText(stage.Title)
     w.CountText:SetText(stage.CountText or '')
-    w.ProgressHint:SetText(stage.Hint or '')
-    w.ProgressHint:SetVisibility(stage.Hint and stage.Hint~='' and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
     local value=stage.Percent
     w.StageProgress:SetVisibility(value~=nil and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
     if value~=nil then
@@ -218,7 +251,7 @@ function HUD.Begin(pc)
         -- ****** 同一个 HUD 实例只由本地控制器持有，离局时清除队列与动画。 ******
         view.timer=UGCTimerUtility.CreateLuaTimer(Config.TickSeconds,function()
             local now=UGCGameSystem.GetTimeSeconds(pc)
-            updateStage(view)
+            updateStage(view,now)
             updateMessage(view.important,now)
             updateMessage(view.text,now)
             updateItems(view,now)

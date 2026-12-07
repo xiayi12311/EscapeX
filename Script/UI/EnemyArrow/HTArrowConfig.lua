@@ -1,9 +1,9 @@
 -- 方向箭头的音效资源与进度退回节奏配置。
 return {
-    DetectionSound = 'Asset/WwiseEvent/TeacherDiscover.TeacherDiscover',
-    LockSound = 'Asset/WwiseEvent/RedWarning.RedWarning',
-    NearSound = 'Asset/WwiseEvent/YellowWarning.YellowWarning',
-    WhiteSound = 'Asset/WwiseEvent/WhiteWarning.WhiteWarning',
+    DetectionSound = 'Asset/WwiseEvent/TeacherDiscoverReimport.TeacherDiscoverReimport',
+    LockSound = 'Asset/WwiseEvent/RedWarningReimport.RedWarningReimport',
+    NearSound = 'Asset/WwiseEvent/YellowWarningReimport.YellowWarningReimport',
+    WhiteSound = 'Asset/WwiseEvent/WhiteWarningReimport.WhiteWarningReimport',
     ProgressRetreatPerSecond = 4,
     ProgressRefreshInterval = 0.016,
 }

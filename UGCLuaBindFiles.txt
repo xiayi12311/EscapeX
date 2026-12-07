@@ -66,6 +66,7 @@ Script/Gameplay/Capture/CaptureManager.lua
 Script/Gameplay/Capture/CapturePresentation.lua
 Script/Gameplay/Capture/CaptureService.lua
 Script/Gameplay/Capture/StrugglePresentation.lua
+Script/Gameplay/CharacterSpeech/CharacterSpeech.lua
 Script/Gameplay/Debug/GMFlight.lua
 Script/Gameplay/Debug/GMInventory.lua
 Script/Gameplay/Debug/GMPlayerState.lua

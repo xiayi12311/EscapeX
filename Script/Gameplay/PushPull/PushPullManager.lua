@@ -34,11 +34,6 @@ local function locationOf(v)
     return 0, 0, 0
 end
 
-local function forwardOf(v)
-    if type(v) == 'table' or type(v) == 'userdata' then return v.X or 0, v.Y or 0 end
-    return 0, 0
-end
-
 local function markDirty(crate)
     crate._dirty = true
 end
@@ -149,18 +144,6 @@ function M.SurfaceDistance(crate, playerLocation)
     local ox = math.max(0, math.abs(lx) - crate.HalfExtentX)
     local oy = math.max(0, math.abs(ly) - crate.HalfExtentY)
     return math.sqrt(ox * ox + oy * oy)
-end
-
-function M.FacingMatches(crate, playerForward, faceIndex, maxAngle)
-    local f = FACES[faceIndex]
-    if not f then return false end
-    local fx, fy = forwardOf(playerForward)
-    local mag = math.sqrt(fx * fx + fy * fy)
-    if mag <= 0.0001 then return false end
-    fx, fy = fx / mag, fy / mag
-    local desiredX, desiredY = localToWorld(-f.normalX, -f.normalY, crate.Yaw)
-    local threshold = math.cos((maxAngle or 60) * math.pi / 180)
-    return fx * desiredX + fy * desiredY >= threshold
 end
 
 local function gripAtU(crate, faceIndex, u, standOff)
@@ -392,7 +375,8 @@ function M:ParticipantCount(rec)
     return count
 end
 
-function M:RequestEntry(actor, playerKey, playerLocation, playerForward, now)
+-- 根据服务端玩家位置分配抓握点，并记录进入推拉的起手状态。
+function M:RequestEntry(actor, playerKey, playerLocation, now)
     local rec = self.crates[actor]
     if not rec then return nil, 'CRATE_DESTROYED' end
     if not rec.Enabled then return nil, 'CRATE_DISABLED' end
@@ -405,10 +389,6 @@ function M:RequestEntry(actor, playerKey, playerLocation, playerForward, now)
     end
     local grip, reason = M.ResolveGrip(rec, playerLocation, rec.Participants, self.config.Interaction)
     if not grip then return nil, reason end
-    local face = FACES[grip.FaceIndex]
-    if not M.FacingMatches(rec, playerForward, grip.FaceIndex, self.config.Interaction.MaxFacingAngle) then
-        return nil, 'WRONG_FACE'
-    end
     local p = {
         PlayerKey = playerKey,
         ParticipantId = 'p' .. tostring(playerKey) .. '-' .. tostring(rec.CrateId) .. '-' .. tostring(rec.SessionId),

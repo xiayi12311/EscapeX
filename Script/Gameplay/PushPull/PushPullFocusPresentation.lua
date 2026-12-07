@@ -1,5 +1,5 @@
--- Local crosshair focus, outline and the desk-style WBP interaction button. The server
--- remains authoritative; this layer predicts the same continuous grip as the manager.
+-- 本地推拉提示按箱面距离选择附近箱子，并用服务端相同的抓握规则预测站位。
+-- 使用 UMG 的固定屏幕位置，让按钮与描边由同一个交互目标驱动。
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullConfig')
 local Manager = UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullManager')
 local F = {}
@@ -43,21 +43,6 @@ local function outline(actor, on)
     end
 end
 
-local function cameraRay(c)
-    local pc = c.controller
-    if not valid(pc) or not valid(pc.PlayerCameraManager) then return nil end
-    local cam = pc.PlayerCameraManager:GetCameraLocation()
-    local size = WidgetLayoutLibrary.GetViewportSize(pc)
-    if not size then return nil end
-    local ok, _, direction = GameplayStatics.DeprojectScreenToWorld(pc, {X = size.X / 2, Y = size.Y / 2})
-    if not (ok and direction) then return nil end
-    return cam, {
-        X = cam.X + direction.X * Config.Interaction.TraceDistance,
-        Y = cam.Y + direction.Y * Config.Interaction.TraceDistance,
-        Z = cam.Z + direction.Z * Config.Interaction.TraceDistance,
-    }
-end
-
 local function crateRecord(actor)
     local location = actor:K2_GetActorLocation()
     local rotation = actor:K2_GetActorRotation()
@@ -76,50 +61,62 @@ local function participantOf(state, key)
     return state and state.Participants and state.Participants[key] or nil
 end
 
-local function predictedGrip(c, actor, state)
-    if not (valid(c.pawn) and valid(actor.CrateCollision)) then return nil end
-    if not (valid(c.pawn.CharacterMovement) and c.pawn.CharacterMovement:IsMovingOnGround()) then
-        return nil, 'PLAYER_AIRBORNE'
-    end
+-- 返回玩家当前可以进入的抓握点和箱体几何，供显示和点击校验共用。
+local function predictedGrip(c, actor, location)
+    if not valid(actor) or not valid(actor.CrateCollision) then return nil end
+    local state = actor.CrateState
+    if not (state and state.Enabled and state.Participants) or participantOf(state, c.key) then return nil end
+    local movement = c.pawn.CharacterMovement
+    if not (valid(movement) and movement:IsMovingOnGround()) then return nil end
     local rec = crateRecord(actor)
-    local location = c.pawn:K2_GetActorLocation()
-    local forward = c.pawn:GetActorForwardVector()
-    local grip, reason = Manager.ResolveGrip(rec, location, state.Participants or {}, Config.Interaction)
-    if not grip then return nil, reason end
-    if not Manager.FacingMatches(rec, forward, grip.FaceIndex, Config.Interaction.MaxFacingAngle) then
-        return nil, 'WRONG_FACE'
-    end
-    return grip, nil, rec
+    local grip = Manager.ResolveGrip(rec, location, state.Participants, Config.Interaction)
+    return grip, rec
 end
 
-local function canInteract(c, actor, state)
-    if not (valid(actor) and state and state.Enabled and state.Participants) then return false end
-    if participantOf(state, c.key) then return false end
-    local grip = predictedGrip(c, actor, state)
-    return grip ~= nil
-end
-
-local function aimCrate(c)
-    local cam, endpos = cameraRay(c)
-    if not cam then return nil end
+-- 从玩家位置直接探测箱体，保留墙和其他物件的遮挡判定。
+local function hasClearPath(c, actor, location, crate)
     local hits = {}
-    local ok = KismetSystemLibrary.LineTraceMultiForObjects(c.controller, cam, endpos, {0, 1}, false,
+    local center = {X = crate.X, Y = crate.Y, Z = crate.Z}
+    local ok = KismetSystemLibrary.LineTraceMultiForObjects(c.controller, location, center, {0, 1}, false,
         {c.pawn}, 0, hits, true, {R = 1, G = 0, B = 0, A = 1}, {R = 0, G = 1, B = 0, A = 1}, 0.1)
-    if not ok then return nil end
+    if not ok then return false end
     for _, entry in ipairs(hits) do
-        local actor = entry.Actor and entry.Actor:Get()
-        if valid(actor) then
-            if not UE.IsA(actor, c.crateClass) then return nil end
-            if canInteract(c, actor, actor.CrateState) then return actor end
-            return nil
+        local hit = entry.Actor and entry.Actor:Get()
+        if valid(hit) then return hit == actor end
+    end
+    return false
+end
+
+-- 从已同步的箱子中选最近且未被挡住的目标，等距时用箱子 ID 保持顺序稳定。
+local function nearestCrate(c, location)
+    local bestActor, bestDistance, bestId
+    for actor in pairs(c.crates) do
+        local grip, rec = predictedGrip(c, actor, location)
+        if grip then
+            local distance = Manager.SurfaceDistance(rec, location)
+            local id = actor.CrateState.CrateId
+            if (not bestDistance or distance < bestDistance or (distance == bestDistance and id < bestId))
+                and hasClearPath(c, actor, location, rec) then
+                bestActor, bestDistance, bestId = actor, distance, id
+            end
         end
     end
-    return nil
+    return bestActor
 end
-local function setLabel(widget, label)
-    if valid(widget) and valid(widget.WBP_Interact_Left) then
+
+-- 同步固定位置的按钮与描边目标，控件异步挂载后也能立即显示当前目标。
+local function updateButton(c)
+    local widget = c.widget
+    if not valid(widget) then return end
+    local visible = valid(c.display)
+    local label = c.display == c.activeCrate and visible and Config.Interaction.ReleaseLabel
+        or Config.Interaction.Label
+    if visible and c.label ~= label then
         widget.WBP_Interact_Left:Configure(widget, label)
+        c.label = label
     end
+    widget:SetButtonVisible(visible)
+    widget:SetVisibility(visible and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
 end
 
 local function prepareWidget(c)
@@ -133,10 +130,17 @@ local function prepareWidget(c)
                 log('async widget creation failed; interaction UI disabled')
                 return
             end
-            c.widget = widget
-            if widget.HideProgressVisuals then widget:HideProgressVisuals() end
             widget:SetVisibility(ESlateVisibility.Collapsed)
             widget:AddToViewport(20)
+            if not valid(widget.WBP_Interact_Left) then
+                log('fixed interaction button WBP_Interact_Left is missing')
+                widget:RemoveFromParent()
+                UGCWidgetUtility.DestroyWidget(widget)
+                return
+            end
+            -- 与解救队友的固定按钮共用布局，只隐藏世界目标装饰。
+            widget.CP_CurrentActor:SetVisibility(ESlateVisibility.Collapsed)
+            widget:HideProgressVisuals()
             widget:SetRequestHandler(function()
                 local c2 = current
                 if not c2 or not valid(c2.pawn) or not valid(c2.controller) then return end
@@ -150,103 +154,60 @@ local function prepareWidget(c)
                     UnrealNetwork.CallUnrealRPC(c2.controller, c2.controller, 'ServerReleasePushPull',
                         actor, state.SessionId, seq)
                 else
-                    if not canInteract(c2, actor, actor.CrateState) then return end
+                    local location = c2.pawn:K2_GetActorLocation()
+                    local grip, rec = predictedGrip(c2, actor, location)
+                    if not grip or not hasClearPath(c2, actor, location, rec) then return end
                     c2.pending = {actor = actor, sequence = seq}
                     UnrealNetwork.CallUnrealRPC(c2.controller, c2.controller, 'ServerRequestPushPull',
                         actor, seq)
                 end
             end, function() end)
-            log('interaction widget prepared')
+            c.widget = widget
+            updateButton(c)
+            log('fixed interaction widget prepared')
         end)
     end)
     if not ok then log('widget preparation failed: ' .. tostring(err)) end
 end
 
-local function updateAnchor()
-    local c = current
-    if not c or not valid(c.widget) or not valid(c.controller) then return end
-    if not c.anchorWorld then
-        c.widget:SetVisibility(ESlateVisibility.Collapsed)
-        return
-    end
-    local projected = c.widget:SetWorldAnchor(c.controller, c.anchorWorld)
-    c.widget:SetVisibility(projected and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
-end
-
-local function findLocal(actor, state, key)
-    return participantOf(state, key) ~= nil
-end
-
-function F.UpdateAnchor()
-    updateAnchor()
-end
-
+-- 更新推拉目标，进入确认前保留原目标以免按钮切换到邻近箱子。
 function F.Update()
     local c = current
     if not c or not valid(c.pawn) or not valid(c.controller) then return end
-    c.notReady = (c.notReady or 0) + 1
-    if not valid(c.controller.PlayerCameraManager) then
-        if c.notReady < Config.Interaction.ReadyRetryTicks then return end
-        log('camera unavailable; stopping focus')
-        F.End()
-        return
-    end
-    c.notReady = 0
-    if c.activeCrate and valid(c.activeCrate) then
-        local state = c.activeCrate.CrateState
-        if not findLocal(c.activeCrate, state, c.key) then c.activeCrate = nil end
+    if c.activeCrate and (not valid(c.activeCrate) or not participantOf(c.activeCrate.CrateState, c.key)) then
+        c.activeCrate = nil
     end
     if c.pending and valid(c.pending.actor) then
         local state = c.pending.actor.CrateState
-        if findLocal(c.pending.actor, state, c.key) then
+        if participantOf(state, c.key) then
             c.activeCrate = c.pending.actor
             c.pending = nil
         elseif not state then
             c.pending = nil
         end
     end
-    local display, label, anchor = nil, Config.Interaction.Label, nil
-    if valid(c.activeCrate) then
-        local state = c.activeCrate.CrateState
-        local p = participantOf(state, c.key)
-        if p then
-            display = c.activeCrate
-            label = Config.Interaction.ReleaseLabel
-            local rec = crateRecord(display)
-            anchor = Manager.GripWorld(rec, p)
-        end
-    elseif c.pending and valid(c.pending.actor) then
-        display = c.pending.actor
-        local grip = predictedGrip(c, display, display.CrateState)
-        anchor = grip and Manager.GripWorld(crateRecord(display), grip) or nil
-        if not anchor then c.pending = nil; display = nil end
-    else
-        local candidate = aimCrate(c)
-        if valid(candidate) then
-            display = candidate
-            local grip, _, rec = predictedGrip(c, candidate, candidate.CrateState)
-            if grip then anchor = Manager.GripWorld(rec, grip) end
-            if not anchor then display = nil end
+    local display = c.activeCrate
+    if not display then
+        local location = c.pawn:K2_GetActorLocation()
+        if c.pending then
+            local actor = c.pending.actor
+            local grip, rec = predictedGrip(c, actor, location)
+            if grip and hasClearPath(c, actor, location, rec) then
+                display = actor
+            else
+                c.pending = nil
+            end
+        else
+            display = nearestCrate(c, location)
         end
     end
     if c.display ~= display then
         outline(c.display, false)
         c.display = display
         if valid(display) then outline(display, true) end
-        log('display changed actor=' .. tostring(display and KismetSystemLibrary.GetObjectName(display)) .. ' label=' .. tostring(label))
-        if valid(c.widget) then c.widget:ResetWorldAnchor() end
+        log('display changed actor=' .. tostring(display and KismetSystemLibrary.GetObjectName(display)))
     end
-    c.anchorWorld = anchor
-    if valid(c.widget) then
-        c.widget:SetButtonVisible(display ~= nil)
-        c.widget:SetProgress(nil)
-        if c.label ~= label then
-            c.label = label
-            setLabel(c.widget, label)
-        end
-        updateAnchor()
-    end
-    if c.widget then c.widget:SetProgress(nil) end
+    updateButton(c)
 end
 
 function F.Begin(pawn)
@@ -259,8 +220,7 @@ function F.Begin(pawn)
         log('crate class unavailable: ' .. tostring(Config.Interaction.CrateClassPath))
         return false
     end
-    local c = {pawn = pawn, controller = pc, key = key, crateClass = cls,
-        pending = nil, activeCrate = nil, display = nil, anchorWorld = nil}
+    local c = {pawn = pawn, controller = pc, key = key, crates = {}}
     current = c
     prepareWidget(c)
     for _, actor in pairs(UGCActorComponentUtility.GetAllActorsOfClass(pawn, cls)) do
@@ -268,16 +228,16 @@ function F.Begin(pawn)
     end
     c.timer = UGCTimerUtility.CreateLuaTimer(Config.Interaction.DetectInterval, F.Update, true,
         'EscapeX.PushPull.Focus')
-    c.anchorTimer = UGCTimerUtility.CreateLuaTimer(Config.Interaction.PositionInterval, F.UpdateAnchor, true,
-        'EscapeX.PushPull.FocusAnchor')
     log('focus started key=' .. tostring(key))
     return true
 end
 
+-- 首次同步和后续状态更新都登记到同一列表，避免每次刷新扫描整张地图。
 function F.CrateChanged(actor, state)
     local c = current
     if not c then return end
-    if findLocal(actor, state, c.key) then
+    c.crates[actor] = state and true or nil
+    if participantOf(state, c.key) then
         c.activeCrate = actor
         c.pending = nil
     elseif c.activeCrate == actor then
@@ -296,13 +256,13 @@ end
 function F.CrateRemoved(actor)
     local c = current
     if not c then return end
+    c.crates[actor] = nil
     if c.activeCrate == actor then c.activeCrate = nil end
     if c.pending and c.pending.actor == actor then c.pending = nil end
     if c.display == actor then
         outline(actor, false)
         c.display = nil
-        c.anchorWorld = nil
-        if valid(c.widget) then c.widget:SetVisibility(ESlateVisibility.Collapsed) end
+        updateButton(c)
     end
 end
 
@@ -319,14 +279,14 @@ function F.DebugState()
         end
     end
     return {key=c.key, active=valid(c.activeCrate), display=valid(c.display), pending=c.pending ~= nil,
-        label=c.label, anchor=c.anchorWorld ~= nil, progressHidden=widget and widget.ProgressHidden, circle=circle, inner=inner}
+        label=c.label, visibility=valid(widget) and widget:GetVisibility(),
+        progressHidden=widget and widget.ProgressHidden, circle=circle, inner=inner}
 end
 
 function F.End()
     local c = current
     if not c then return end
     if c.timer then UGCTimerUtility.RemoveLuaTimer(c.timer) end
-    if c.anchorTimer then UGCTimerUtility.RemoveLuaTimer(c.anchorTimer) end
     outline(c.display, false)
     if valid(c.widget) then c.widget:RemoveFromParent() end
     current = nil

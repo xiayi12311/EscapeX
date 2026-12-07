@@ -275,15 +275,23 @@ function P.Bind(actor, state)
     if not accepts(actor, state) then return end
     Focus.PostChanged(actor,state)
     local bound=wants(state,'Imprisoned')
+    local pc=UGCGameSystem.GetLocalPlayerController()
     if bound then
         local session=state.SessionId or state.PlayerKey
         if notifiedBinds[actor]~=session then
             notifiedBinds[actor]=session
-            GlobalHUD.Important(UGCGameSystem.GetLocalPlayerController(),
+            GlobalHUD.Important(pc,
                 Config.BoundNotice.Title,Config.BoundNotice.Body,Config.BoundNotice.Seconds)
         end
     else
         notifiedBinds[actor]=nil
+    end
+    -- 囚禁柱复制的是服务端计算的剩余时间，客户端只用它显示，不决定何时允许挣脱。
+    local remaining=bound and state.StruggleReady~=true and state.StruggleWaitSeconds
+    if type(remaining)=='number' and remaining>0 then
+        GlobalHUD.SetStageHintCountdown(pc,actor,state.SessionId,remaining,' 秒后可挣脱')
+    else
+        GlobalHUD.SetStageHintCountdown(pc,actor,nil,nil)
     end
     StruggleUI.Update(actor, state)
     if wants(state, {'Imprisoned'}) then
@@ -300,6 +308,7 @@ end
 function P.End(actor)
     Focus.PostChanged(actor,nil)
     notifiedBinds[actor]=nil
+    GlobalHUD.SetStageHintCountdown(UGCGameSystem.GetLocalPlayerController(),actor,nil,nil)
     StruggleUI.End(actor)
     Camera.Stop(actor)
     stopCarryAnimation(actor)

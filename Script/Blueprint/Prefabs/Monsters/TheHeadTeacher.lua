@@ -1,3 +1,4 @@
+-- 学校普通班主任入口。服务端管理发现和抓捕，客户端更新箭头、脚步和头顶气泡。
 ---@class TheHeadTeacher_C:BP_UGC_GenericMobPawn_Base_C
 ---@field Hair UStaticMeshComponent
 ---@field Face UStaticMeshComponent
@@ -47,6 +48,11 @@
 ---@field HTFootstepSound UAkAudioEvent
 ---@field HTFootstepWalkDistance float
 ---@field HTFootstepRunDistance float
+---@field SpeechBubble UWidgetComponent
+---@field SpeechProfile FString
+---@field SpeechSocket FName
+---@field SpeechViewDistance float
+---@field SpeechTraceChannel int32
 --Edit Below--
 local Footsteps = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTFootsteps')
 local TheHeadTeacher = {}
@@ -168,6 +174,7 @@ end
 
 local H = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
 local C = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCapture")
+local Speech = UGCGameSystem.UGCRequire("Script.Gameplay.CharacterSpeech.CharacterSpeech")
 local Presentation = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CapturePresentation")
 local ENEMY_ARROW_CLASS_PATH = '/EscapeX/Asset/UI/EnemyArrow/WBP_HTEnemyArrow.WBP_HTEnemyArrow_C'
 
@@ -215,7 +222,9 @@ TheHeadTeacher.HTCaptureState = {
     PlayerKey = -1, Stage = "None", Revision = 0,
     VisionSignature = "0", VisionPlayerKeys = "", VisionProgress = "", VisionLockedKey = -1,
 }
+TheHeadTeacher.CharacterSpeechState = {RowId='', Serial=0, StartedAt=0, ExpiresAt=0}
 
+-- 初始化可视组件，并处理客户端加入时已有的抓捕和对白状态。
 function TheHeadTeacher:ReceiveBeginPlay()
     TheHeadTeacher.SuperClass.ReceiveBeginPlay(self)
     H.setupCone(self)
@@ -230,17 +239,19 @@ function TheHeadTeacher:ReceiveBeginPlay()
         Presentation.Carrier(self, self.HTCaptureState)
     end
     if not self:HasAuthority() then
+        Speech.Receive(self)
         Footsteps.Begin(self)
         createEnemyArrow(self)
     end
 end
 
+-- 声明侦测、抓捕和当前对白的复制状态。
 function TheHeadTeacher:GetReplicatedProperties()
     return "HTDetectionEnabled", "HTViewDistance", "HTViewFullAngle",
         "HTConePitch", "HTConeYaw", "HTConeRoll", "HTAttachSocket",
         "HTCarryOffsetX", "HTCarryOffsetY", "HTCarryOffsetZ",
         "HTCarryOffsetPitch", "HTCarryOffsetYaw", "HTCarryOffsetRoll",
-        "HTCaptureState"
+        "HTCaptureState", "CharacterSpeechState"
 end
 
 function TheHeadTeacher:OnRep_HTViewDistance() H.setupCone(self) end
@@ -266,11 +277,18 @@ function TheHeadTeacher:OnRep_HTCaptureState()
     Presentation.Carrier(self, self.HTCaptureState)
 end
 
+-- 把服务端选定的台词交给本地头顶气泡。
+function TheHeadTeacher:OnRep_CharacterSpeechState()
+    Speech.Receive(self)
+end
+
+-- 退场时在对应执行端收起提示、声音和抓捕状态。
 function TheHeadTeacher:ReceiveEndPlay(Reason)
     if self:HasAuthority() then
         -- Never leave a player attached to an actor that is going away.
         C.cancel(self, 'MONSTER_DESTROYED')
     else
+        Speech.End(self)
         destroyEnemyArrow(self)
         Footsteps.End(self)
         Presentation.End(self)

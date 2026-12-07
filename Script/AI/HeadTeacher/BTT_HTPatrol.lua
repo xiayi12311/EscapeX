@@ -1,5 +1,8 @@
+-- 班主任巡逻任务，处理路线、发现计时和发现技能，并在正式发现时触发角色对白。
 local H = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
+local Speech = UGCGameSystem.UGCRequire("Script.Gameplay.CharacterSpeech.CharacterSpeech")
 local T = {}
+-- 清理本次发现技能的实例与临时标记。
 local function clearDetectionSkill(self, p)
     local skill = self.DetectionSkill
     self.DetectionSkill = nil
@@ -10,6 +13,7 @@ local function clearDetectionSkill(self, p)
     end
 end
 
+-- 创建并启动班主任的发现动作。
 local function startDetectionSkill(self, p)
     local path = H.config(p, 'HTDetectSkillClass')
     local cls = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(path))
@@ -23,6 +27,7 @@ local function startDetectionSkill(self, p)
     self.DetectionStarted = true
     return true
 end
+-- 初始化当前巡逻任务的路线等待和侦测状态。
 function T:ReceiveExecuteAI(_,p)
     if not H.begin(self,p,"Patrol") then return end
     self.ScanElapsed = 100
@@ -40,6 +45,7 @@ function T:ReceiveExecuteAI(_,p)
     H.bb(p):SetValueAsBool("CatchReady",false)
     self:ReceiveTickAI(nil,p,0)
 end
+-- 推进巡逻和发现计时，在成功启动发现动作时发出对白。
 function T:ReceiveTickAI(_,p,dt)
     H.progress(p,dt)
     if self.DetectionPending then
@@ -108,7 +114,9 @@ function T:ReceiveTickAI(_,p,dt)
             p.HTDetectionEnabled=false
             H.stop(p)
             self.DetectionPending=true
-            if not startDetectionSkill(self,p) then
+            if startDetectionSkill(self,p) then
+                Speech.PlayCue(p,'Discover')
+            else
                 H.log(p,'detect-skill','Discovery skill failed; chase is blocked')
             end
             return
@@ -136,6 +144,7 @@ function T:ReceiveTickAI(_,p,dt)
     end
     H.moveTick(self,p,route[d.index]:K2_GetActorLocation(),H.config(p,"HTPatrolSpeed"),dt)
 end
+-- 任务被打断时清理技能、移动和侦测状态。
 function T:ReceiveAbortAI(_,p)
     clearDetectionSkill(self,p)
     H.traceEvent(string.format("patrol_abort %s", H.snapshot(p,H.target(p))))

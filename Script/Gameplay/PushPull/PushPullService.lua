@@ -431,6 +431,7 @@ function Service.UnregisterCrate(gm, crate)
     if valid(crate) then crate.CrateState = {Enabled = false} end
     return true
 end
+-- 核对服务端玩家状态，再以实际位置请求抓握点和对齐。
 function Service.RequestEntry(gm, crate, controller)
     local manager = gm and gm.PushPullManager
     if not manager then return false, 'SERVICE_NOT_READY' end
@@ -447,8 +448,7 @@ function Service.RequestEntry(gm, crate, controller)
     local now = clock(gm)
     if not now then return false, 'SERVICE_NOT_READY' end
     local location = pawn:K2_GetActorLocation()
-    local forward = pawn:GetActorForwardVector()
-    local participant, entryReason = manager:RequestEntry(crate, key, location, forward, now)
+    local participant, entryReason = manager:RequestEntry(crate, key, location, now)
     if not participant then return false, entryReason end
     local attached, attachReason = attachServer(pawn, crate, participant)
     if not attached then
