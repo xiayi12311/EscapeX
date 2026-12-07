@@ -1,12 +1,12 @@
 ---@class WBP_HTEnemyArrow_C:UUserWidget
 ---@field CanvasPanel_Arrow UCanvasPanel
 ---@field Image_Arrow UImage
----@field Image_RedOverlay UImage
+---@field Image_ArrowProgress UImage
 ---@field InScreenPnl UCanvasPanel
 ---@field OutScreenPnl UCanvasPanel
 --Edit Below--
 -- 班主任方向箭头，随目标方位旋转。读取 HTArrowState 解析的复制进度，
--- 用 WBP 中的对称裁剪槽显示红色填充，并在离场时清除音效与计时器。
+-- 用 UI 材质在箭头自身的纹理坐标内显示红色填充，并在离场时清除音效与计时器。
 local WBP_HTEnemyArrow = {}
 
 local State = UGCGameSystem.UGCRequire("Script.UI.EnemyArrow.HTArrowState")
@@ -81,28 +81,18 @@ local function setImageTexture(image, texture)
     image:SetBrushFromTexture(texture, false)
 end
 
--- ****** 缩放裁剪槽而非贴图。两端各揭开一段，填满时由左槽显示完整红箭头。 ******
+-- 根据当前警戒比例更新该箭头独有的材质实例，使填充边界随贴图一起旋转。
 local function drawProgress(self)
-    local fill = self.FillWidgets
-    if not fill then return end
-    local size = fill.Root.Slot:GetSize()
-    if not validVector2(size) or size.X <= 0 or size.Y <= 0 then return end
     local progress = self.FillProgress
-    if progress == fill.LastProgress and size.X == fill.Width and size.Y == fill.Height then return end
-    if size.X ~= fill.Width or size.Y ~= fill.Height then
-        fill.LeftImage.Slot:SetSize(size)
-        fill.RightImage.Slot:SetSize(size)
-        fill.Width, fill.Height = size.X, size.Y
-    end
-    local width = size.X * progress * 0.5
-    fill.Left.Slot:SetSize({X = progress == 1 and size.X or width, Y = size.Y})
-    fill.Right.Slot:SetSize({X = width, Y = size.Y})
-    fill.Left:SetVisibility(progress > 0 and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
-    fill.Right:SetVisibility(progress > 0 and progress < 1 and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
-    fill.LastProgress = progress
+    if not self.ProgressMaterial or progress == self.LastDrawnProgress then return end
+    -- 官方材质的遮罩透明度为 clamp(10 * (Dissolve + 1) - EdgeSharpness * 距离)。
+    -- 两端分别对应距离 0 和中线距离 1，额外的一个单位保证满格时中线也完全显红。
+    self.ProgressMaterial:SetScalarParameterValue('Dissolve', progress * self.DissolveRange - 1)
+    self.ProgressImage:SetVisibility(progress > 0 and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    self.LastDrawnProgress = progress
 end
 
--- 整组箭头和裁剪区域一起旋转。
+-- 整组箭头随目标方位旋转，底图与红色遮罩共享同一布局。
 local function setArrowTransform(self, angle)
     self.CanvasPanel_Arrow:SetRenderTransform({
         Translation = {X = 0, Y = 0},
@@ -301,25 +291,19 @@ function WBP_HTEnemyArrow:Refresh()
     self.PreviousVisibleTier = visibleTier
 end
 
--- 绑定 UMG 裁剪槽并启动方位刷新和退回动画。
+-- 绑定此控件的动态材质并启动方位刷新和退回动画。
 function WBP_HTEnemyArrow:Construct()
     self.CurrentArrowTier = nil
     self.PreviousVisibleTier = nil
     self.FillProgress = 0
-    local fill = {
-        Root = self:GetWidgetFromName('ArrowProgress'),
-        Left = self:GetWidgetFromName('LeftProgressClip'),
-        Right = self:GetWidgetFromName('RightProgressClip'),
-        LeftImage = self:GetWidgetFromName('Image_RedOverlay'),
-        RightImage = self:GetWidgetFromName('Image_RedOverlayRight'),
-    }
-    if KismetSystemLibrary.IsValid(fill.Root) and KismetSystemLibrary.IsValid(fill.Left)
-        and KismetSystemLibrary.IsValid(fill.Right) and KismetSystemLibrary.IsValid(fill.LeftImage)
-        and KismetSystemLibrary.IsValid(fill.RightImage) then
-        self.FillWidgets = fill
+    self.LastDrawnProgress = nil
+    self.ProgressImage = self:GetWidgetFromName('Image_ArrowProgress')
+    self.ProgressMaterial = self.ProgressImage and self.ProgressImage:GetDynamicMaterial()
+    if self.ProgressMaterial then
+        local sharpness = self.ProgressMaterial:K2_GetScalarParameterValue('EdgeSharpness')
+        self.DissolveRange = (sharpness + 1) / 10
     else
-        self.FillWidgets = nil
-        ugcprint('[HTArrow] Missing progress clip or arrow image in WBP_HTEnemyArrow')
+        ugcprint('[HTArrow] Image_ArrowProgress requires the arrow progress UI material')
     end
     self.CanvasPanel_Arrow:SetRenderTransformPivot({X = 0.5, Y = 0.5})
     setArrowTransform(self, 0)
@@ -338,7 +322,7 @@ function WBP_HTEnemyArrow:Construct()
         end, true)
         self.ArrowRefreshTimer = timer
     end
-    if not self.ProgressRetreatTimer and self.FillWidgets then
+    if not self.ProgressRetreatTimer and self.ProgressMaterial then
         local timer
         timer = UGCTimerUtility.CreateLuaTimer(Config.ProgressRefreshInterval, function()
             if not KismetSystemLibrary.IsValid(self) then
@@ -362,7 +346,8 @@ function WBP_HTEnemyArrow:Destruct()
         UGCTimerUtility.RemoveLuaTimer(self.ProgressRetreatTimer)
         self.ProgressRetreatTimer = nil
     end
-    self.FillWidgets = nil
+    self.ProgressMaterial = nil
+    self.ProgressImage = nil
     self.ProgressLastTime = nil
     self.TargetActor = nil
 end
