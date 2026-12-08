@@ -105,6 +105,8 @@ local function relativeFromWorld(actor, pawn)
 end
 
 local function acquire(actor, state, participant, pc, pawn)
+    -- 在挂接之前解析一次标签。输入接口用字符串解析时会漏传原生布尔参数，导致每次轮询都报错。
+    local inputTag = STExtraGameplayStatics.RequestGameplayTag(Config.Input.Tag, true)
     release('REACQUIRE')
     local movement = pawn.CharacterMovement
     local saved = {
@@ -112,6 +114,7 @@ local function acquire(actor, state, participant, pc, pawn)
         actor = actor,
         pawn = pawn,
         controller = pc,
+        inputTag = inputTag,
         movementMode = movement and movement.MovementMode or 1,
         movementTick = movement and movement:IsComponentTickEnabled() or true,
         useControllerYaw = pawn.bUseControllerRotationYaw,
@@ -201,7 +204,7 @@ local function tick()
         end)
     end
     Animation.UpdateRate(current.actor, current.state)
-    local raw = UGCInputSystem.GetInputValue(pawn, Config.Input.Tag)
+    local raw = UGCInputSystem.GetInputValue(pawn, current.inputTag)
     local intent = 0
     if type(raw) == 'number' and raw > Config.Input.Deadzone then intent = 1
     elseif type(raw) == 'number' and raw < -Config.Input.Deadzone then intent = -1 end
