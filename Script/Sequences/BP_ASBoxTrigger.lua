@@ -1,19 +1,20 @@
+-- 在服务端识别入场玩家，并通过广播协调各端的 Actor Sequence 切换。
 ---@class BP_ASBoxTrigger_C:UBoxComponent
 ---@field SequenceComponentName FString
+---@field StopSequenceComponentName FString
 ---@field Enabled bool
 local BP_ASBoxTrigger = {}
 
+-- 拒绝空引用和已销毁的 UObject，避免继续访问其成员。
 local function valid(object)
     return object ~= nil and KismetSystemLibrary.IsValid(object)
 end
 
--- Each copied component owns its own round-local latch and AS selection.
+-- 初始化每个触发盒的独立一次性状态，仅在有权威的实例注册重叠回调。
 function BP_ASBoxTrigger:ReceiveBeginPlay()
     BP_ASBoxTrigger.SuperClass.ReceiveBeginPlay(self)
     self.ASHasTriggered = false
-    -- Copied components inherit stale collision flags from the source box; the
-    -- trigger only works with overlap events enabled on an overlap-friendly profile.
-    -- Profile first, then the flag, so the profile write cannot clear it.
+    -- 复制的触发盒可能继承已关闭的重叠标志。先设置碰撞预设，再恢复标志，避免被预设覆盖。
     self:SetCollisionProfileName('Trigger')
     self.bGenerateOverlapEvents = true
     local owner = self:GetOwner()
@@ -29,6 +30,7 @@ function BP_ASBoxTrigger:ReceiveBeginPlay()
     end
 end
 
+-- 验证入场者是玩家 Pawn，每个已启用的触发盒在本局只广播一次。
 function BP_ASBoxTrigger:OnPlayerEnter(_, otherActor)
     local owner = self:GetOwner()
     if not valid(owner) or not owner:HasAuthority() then return end
@@ -36,21 +38,37 @@ function BP_ASBoxTrigger:OnPlayerEnter(_, otherActor)
     if not valid(otherActor) then return end
     local ok, playerKey = pcall(UGCGameSystem.GetPlayerKeyByPlayerPawn, otherActor)
     if not ok or type(playerKey) ~= 'number' or playerKey < 0 then return end
-    -- Latch before RPC: overlapping capsule/mesh events cannot replay the AS.
+    -- 胶囊和网格可能在同一帧分别触发重叠，先锁定再广播以免重复播放。
     self.ASHasTriggered = true
     UnrealNetwork.CallUnrealRPC_Multicast(self, 'MulticastRPC_PlaySequence')
 end
 
--- Reliable multicast on the replicated component; no client-to-server RPC.
+-- 在各端先停止同一 Actor 上配置的旧序列，再从头播放本盒的目标序列。空配置只播放目标。
 function BP_ASBoxTrigger:MulticastRPC_PlaySequence()
     if not valid(self.ASTarget) then
         ugcprint('[ASBoxTrigger] Actor Sequence unavailable: '..tostring(self.SequenceComponentName))
         return
     end
+
+    local stopName = self.StopSequenceComponentName
+    if stopName and stopName ~= '' then
+        local owner = self:GetOwner()
+        local previousSequence = valid(owner) and owner[stopName] or nil
+        if stopName == self.SequenceComponentName or previousSequence == self.ASTarget then
+            ugcprint('[ASBoxTrigger] Stop target is the playback target: '..stopName)
+        elseif valid(previousSequence) and previousSequence.StartPlay ~= nil and previousSequence.StopPlay ~= nil then
+            -- 先停止旧序列，让它完成状态恢复，再由新序列接管共享轨道上的对象。
+            previousSequence:StopPlay()
+        else
+            ugcprint('[ASBoxTrigger] Invalid stop Actor Sequence component: '..stopName)
+        end
+    end
+
     self.ASTarget:StopPlay()
     self.ASTarget:StartPlay(0, true)
 end
 
+-- 移除权威端的重叠回调并释放运行时序列引用。
 function BP_ASBoxTrigger:ReceiveEndPlay(reason)
     local owner = self:GetOwner()
     if valid(owner) and owner:HasAuthority() then
