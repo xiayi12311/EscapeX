@@ -1,7 +1,6 @@
 -- DeskSearchService 查询课桌的随机内容物和固定奖励。
 -- DeskPresentation 与玩家控制器分别用随机行展示模型和提示。
 local classroomGoal = 10
-local gymKey = 8310000
 local Config = {
     TeacherClassPath = '/EscapeX/Asset/Blueprint/Prefabs/Monsters/TheHeadTeacher.TheHeadTeacher_C',
     ClientPreloadInterval = 0.10,
@@ -15,7 +14,7 @@ local Config = {
         CompletionTitle = '关键证据已集齐',
         CompletionBody = '你已经收集到了关键线索，赶紧前往体育馆吧',
         CompletionDisplaySeconds = 2,
-        CompletionRewards = {{ItemId=8310003,Count=1},{ItemId=gymKey,Count=1}},
+        CompletionRewards = {{ItemId=8310003,Count=1}},
         TeacherReturn = {
             ArrivalRadius = 75,
             MoveStopRadius = 20,

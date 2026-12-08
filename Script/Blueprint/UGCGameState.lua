@@ -3,13 +3,20 @@
 UGCGameSystem.UGCRequire('Script.Common.ue_enum_custom')
 local DeskOutcomeConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local InventoryPickup = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryPickup')
+local GymStage = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymStage')
 local UGCGameState = {
     ClassAirWallsRemoved = false,
     ClassroomSearchProgress = {Active=false,Count=0},
+    GymExplorationState = GymStage.State.Idle,
 }
 
 function UGCGameState:GetReplicatedProperties()
-    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress'
+    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState'
+end
+
+-- 状态复制时同步本地玩家的体育馆阶段和已加载的世界终点标记。
+function UGCGameState:OnRep_GymExplorationState()
+    GymStage.Refresh(self)
 end
 
 function UGCGameState:OnRep_ClassAirWallsRemoved()

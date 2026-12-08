@@ -3,6 +3,7 @@
 -- claims a prison post, and reports arrival. Nothing here decides gameplay outcomes.
 local H = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTCommon')
 local Service = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureService')
+local Speech = UGCGameSystem.UGCRequire('Script.Gameplay.CharacterSpeech.CharacterSpeech')
 local C = {}
 
 local function gm()
@@ -30,6 +31,8 @@ function C.begin(p, target)
     if not started then return false, detail end
     d.capture = {id = detail, elapsed = 0, claimTried = 0}
     H.stop(p)
+    -- 只有服务端成功建立抓捕会话后才宣告抓住，避免误报失败的抓取。
+    Speech.PlayCue(p, 'Catch')
     trace(p, target, string.format('capture_begin session=%s', tostring(detail)))
     return true, detail
 end
@@ -102,6 +105,8 @@ function C.update(task, p, dt)
         return false
     elseif state == 'Imprisoned' then
         d.capture = nil
+        -- 绑定由抓捕服务确认。清除本次抓捕后，后续任务更新不会再说一次。
+        Speech.PlayCue(p, 'Bound')
         trace(p, nil, string.format('capture_done session=%d post=%s',
             cap.id, tostring(snap.PostId)))
         return true, 'IMPRISONED'

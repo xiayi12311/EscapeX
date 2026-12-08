@@ -4,6 +4,7 @@ local Route = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
 local Capture = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCapture")
 local Config = UGCGameSystem.UGCRequire("Script.Gameplay.Desk.DeskOutcomeConfig")
 local DeskClock = UGCGameSystem.UGCRequire("Script.Gameplay.Interaction.DeskClock")
+local Speech = UGCGameSystem.UGCRequire("Script.Gameplay.CharacterSpeech.CharacterSpeech")
 -- Count trigger entry: DeskOutcomeConfig.CountTriggers dispatches by opened count.
 local SECOND_ROUTE_GROUP = 'HT_Route1'
 local function valid(x) return x ~= nil and KismetSystemLibrary.IsValid(x) end
@@ -130,6 +131,7 @@ function Service.BeginReturn(gm,onArrived)
     Service.UpdateReturn(gm)
 end
 
+-- 推进返回出生点的流程，离场台词到期且到达终点后才销毁班主任并通知课堂开放出口。
 function Service.UpdateReturn(gm)
     local state=gm.DeskTeacherReturn
     if not state or state.Finished then return end
@@ -150,6 +152,7 @@ function Service.UpdateReturn(gm)
         state.Actor=mob
         state.Destination=nil
         state.NextMoveAt=nil
+        state.Arrived=nil
         UGCGenericCharacterSystem.PauseBehavior(mob,'ClassroomSearchCompleted')
         Capture.cancel(mob,'CLASSROOM_SEARCH_COMPLETED')
         Route.stop(mob)
@@ -168,12 +171,18 @@ function Service.UpdateReturn(gm)
         end
         state.Destination=destination
         state.NextMoveAt=nil
+        -- 导航就绪时说一次。台词时长取自数据表，让短距离离场也能播完整句。
+        state.LeaveEndsAt=Speech.PlayCue(mob,'Leave') and mob.CharacterSpeechState.ExpiresAt or now
     end
 
-    if Route.distance(Route.feet(mob),state.Destination)<=settings.ArrivalRadius then
+    if state.Arrived or Route.distance(Route.feet(mob),state.Destination)<=settings.ArrivalRadius then
+        if not state.Arrived then
+            state.Arrived=true
+            Route.stop(mob)
+        end
+        if now<state.LeaveEndsAt then return end
         state.Finished=true
         gm.DeskTeacherSpawnedActor=nil
-        Route.stop(mob)
         mob:K2_DestroyActor()
         state.OnArrived()
         state.OnArrived=nil

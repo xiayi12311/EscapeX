@@ -4,6 +4,8 @@ local M = {}
 M.Defaults = {
     HTViewDistance = 1000, HTViewFullAngle = 60, HTCatchDistance = 30,
     HTPatrolSpeed = 150, HTChaseSpeed = 500,
+    -- 巡逻台词的最短间隔（秒），避免相邻停留点连续弹出气泡。
+    HTPatrolSpeechCooldownSeconds = 30,
     HTDetectionInterval = 0.1, HTDetectionDelay = 1.0, HTMoveInterval = 0.5,
     HTWaypointRadius = 50, HTDiagnosticInterval = 5,
     HTAttachSocket = "headSocket", HTSourceSocket = "headSocket",

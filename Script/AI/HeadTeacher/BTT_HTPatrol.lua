@@ -1,6 +1,7 @@
 -- 班主任巡逻任务，处理路线、发现计时和发现技能，并在正式发现时触发角色对白。
 local H = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
 local Speech = UGCGameSystem.UGCRequire("Script.Gameplay.CharacterSpeech.CharacterSpeech")
+local DeskClock = UGCGameSystem.UGCRequire("Script.Gameplay.Interaction.DeskClock")
 local T = {}
 -- 清理本次发现技能的实例与临时标记。
 local function clearDetectionSkill(self, p)
@@ -27,6 +28,18 @@ local function startDetectionSkill(self, p)
     self.DetectionStarted = true
     return true
 end
+
+-- 在到达停留点时尝试播放巡逻台词。冷却跟随角色，行为树重启也不会提前重播。
+local function playPatrolLine(p, d)
+    local now = DeskClock.ServerNow(p)
+    if not now or now < (d.NextPatrolSpeechAt or 0) then return end
+    local active = p.CharacterSpeechState
+    if active and now < active.ExpiresAt then return end
+    if Speech.PlayCue(p, 'Patrol') then
+        d.NextPatrolSpeechAt = now + H.config(p, 'HTPatrolSpeechCooldownSeconds')
+    end
+end
+
 -- 初始化当前巡逻任务的路线等待和侦测状态。
 function T:ReceiveExecuteAI(_,p)
     if not H.begin(self,p,"Patrol") then return end
@@ -138,6 +151,7 @@ function T:ReceiveTickAI(_,p,dt)
             self.WaitTime, self.WaitElapsed = wait, 0
             H.stop(p)
             H.face(p,route[d.index])
+            playPatrolLine(p, d)
             return
         end
         d.index=H.next(route,d.index)
