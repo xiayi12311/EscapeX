@@ -3,6 +3,8 @@
 local classroomGoal = 10
 local gymKey = 8310000
 local Config = {
+    TeacherClassPath = '/EscapeX/Asset/Blueprint/Prefabs/Monsters/TheHeadTeacher.TheHeadTeacher_C',
+    ClientPreloadInterval = 0.10,
     ClassroomProgress = {
         Goal = classroomGoal,
         CaptureLoss = 3,
@@ -40,8 +42,8 @@ local Config = {
 }
 
 local tablePath = 'Data/Table/Customized/Desk/DT_DeskContents'
--- 读取随机池的全部行。
-local function readRows()
+-- 读取随机池的全部行，进教室时也调用此入口提前解码数据表。
+function Config.GetContentRows()
     local rows = UGCGameSystem.GetTableData(tablePath)
     if rows == nil then ugcprint('[DeskSearch] ERROR: cannot read '..tablePath) end
     return rows
@@ -62,7 +64,7 @@ end
 -- 从启用的数据行按正权重抽取一个结果。
 function Config.Roll(poolId, random)
     if poolId and poolId ~= '' and poolId ~= 'Default' then return nil end
-    local rows = readRows()
+    local rows = Config.GetContentRows()
     if not rows then return nil, 'NO_RANDOM_CONTENT' end
     local entries, total = {}, 0
     for key, row in pairs(rows) do

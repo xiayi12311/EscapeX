@@ -4,7 +4,6 @@ local Route = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
 local Capture = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCapture")
 local Config = UGCGameSystem.UGCRequire("Script.Gameplay.Desk.DeskOutcomeConfig")
 local DeskClock = UGCGameSystem.UGCRequire("Script.Gameplay.Interaction.DeskClock")
-local TEACHER_CLASS = '/EscapeX/Asset/Blueprint/Prefabs/Monsters/TheHeadTeacher.TheHeadTeacher_C'
 -- Count trigger entry: DeskOutcomeConfig.CountTriggers dispatches by opened count.
 local SECOND_ROUTE_GROUP = 'HT_Route1'
 local function valid(x) return x ~= nil and KismetSystemLibrary.IsValid(x) end
@@ -25,6 +24,7 @@ local function enableSecondRoute(gm)
     return true
 end
 
+-- 两次搜桌与类加载可以任一先完成，只有两者就绪才生成一次。
 local function trySpawn(gm)
     if gm.DeskTeacherSpawned or gm.DeskTeacherSpawnInProgress or gm.DeskTeacherSpawnFailed or not gm.DeskTeacherReached then return false end
     local marker = gm.DeskTeacherSpawnPoint
@@ -34,14 +34,11 @@ local function trySpawn(gm)
         log('ERROR: marker has no SpawnPoint component')
         return false
     end
-    local cls = UGCObjectUtility.LoadClass(TEACHER_CLASS)
-    if not cls then
-        gm.DeskTeacherSpawnFailed = true
-        log('ERROR: cannot load teacher class '..TEACHER_CLASS)
-        return false
-    end
+    local cls = gm.DeskTeacherClass
+    if not valid(cls) then return false end
     gm.DeskTeacherSpawnInProgress = true
     local spawnLocation = marker.SpawnPoint:K2_GetComponentLocation()
+    log('Spawning teacher with preloaded class')
     local ok, mob = pcall(UGCMobPawnSystem.SpawnMob, marker, cls,
         spawnLocation, marker.SpawnPoint:K2_GetComponentRotation())
     gm.DeskTeacherSpawnInProgress = false
@@ -62,6 +59,27 @@ local function trySpawn(gm)
     return true
 end
 
+-- 注册生成点即发起异步加载，类引用保留到本局结束。
+local function prepareTeacherClass(gm)
+    if gm.DeskTeacherSpawned or gm.DeskTeacherClassPending or valid(gm.DeskTeacherClass) then return end
+    local request = {}
+    gm.DeskTeacherClassPending = request
+    local function onLoaded(cls)
+        if not valid(gm) or gm.DeskTeacherClassPending ~= request then return end
+        gm.DeskTeacherClassPending = nil
+        if not valid(cls) then
+            if gm.DeskTeacherReached then gm.DeskTeacherSpawnFailed = true end
+            log('ERROR: cannot load teacher class '..Config.TeacherClassPath)
+            return
+        end
+        gm.DeskTeacherClass = cls
+        log('Teacher class preloaded')
+        trySpawn(gm)
+    end
+    if UGCObjectUtility.AsyncLoadClass(Config.TeacherClassPath, onLoaded, nil) == false then onLoaded(nil) end
+end
+
+-- 记录本局的唯一生成点并开始加载资源。
 function Service.Register(gm, marker)
     if not valid(gm) or not gm:HasAuthority() or not valid(marker) then return false end
     if valid(gm.DeskTeacherSpawnPoint) and gm.DeskTeacherSpawnPoint ~= marker then
@@ -69,6 +87,7 @@ function Service.Register(gm, marker)
         return false
     end
     gm.DeskTeacherSpawnPoint = marker
+    prepareTeacherClass(gm)
     trySpawn(gm)
     return true
 end
@@ -84,8 +103,12 @@ function Service.OnCompleted(gm, count)
     if type(count) ~= 'number' then log('ERROR: completed event missing count'); return end
     if count == 2 then
         gm.DeskTeacherReached = true
-        if not valid(gm.DeskTeacherSpawnPoint) then log('Waiting for the desk teacher spawn marker') end
-        trySpawn(gm)
+        if valid(gm.DeskTeacherSpawnPoint) then
+            prepareTeacherClass(gm)
+            trySpawn(gm)
+        else
+            log('Waiting for the desk teacher spawn marker')
+        end
     end
     -- Retry a milestone that could not apply earlier (e.g. class still loading).
     if gm.DeskSecondRoutePending and enableSecondRoute(gm) then

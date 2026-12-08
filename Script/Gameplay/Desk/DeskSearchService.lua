@@ -169,11 +169,16 @@ local function finishClassroom(gm,data)
     end
 end
 
-local function playSearchCompletion(playerKey)
+-- 播放搜索成功动作，优先使用注册课桌时预加载的技能类。
+local function playSearchCompletion(gm,playerKey)
     local pawn=UGCGameSystem.GetPlayerPawnByPlayerKey(playerKey)
     if not valid(pawn) then return end
     local settings=Config.SearchCompletionSkill
-    local class=UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(settings.ClassPath))
+    local class=gm.DeskCompletionSkillClass
+    -- 极早触发或预加载失败时保留原有动作释放路径。
+    if not valid(class) then
+        class=UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(settings.ClassPath))
+    end
     if not valid(class) then
         log('ERROR: desk completion skill unavailable '..settings.ClassPath)
         return
@@ -218,7 +223,7 @@ function Service.Setup(gm)
                 else
                     scheduleEffects(gm,actor,data)
                 end
-                playSearchCompletion(data.SearcherPlayerId)
+                playSearchCompletion(gm,data.SearcherPlayerId)
             end
             log(string.format('desk=%s version=%s interaction=%s state=%s event=%s reason=%s count=%d epoch=%d',
                 tostring(data.DeskId),tostring(data.ResetVersion),tostring(data.InteractionId),
@@ -243,6 +248,8 @@ function Service.Shutdown(gm)
         gm.DeskSearchTimer=nil
     end
     gm.DeskSearchManager=nil
+    gm.DeskContentsPrepared=nil
+    gm.DeskCompletionSkillClass=nil
 end
 
 function Service.Register(gm,actor,id,options)
@@ -251,7 +258,25 @@ function Service.Register(gm,actor,id,options)
     if not valid(actor) then return false,'INVALID_DESK' end
     local ok,detail=m:Register(actor,id,options)
     m:FlushEvents()
-    if ok then publishProgress(gm) end
+    if ok then
+        if not gm.DeskContentsPrepared then
+            -- 首张课桌进场时先解码表，避免搜索成功帧承担首次读表。
+            gm.DeskContentsPrepared = true
+            Config.GetContentRows()
+            local path=UGCGameSystem.GetUGCResourcesFullPath(Config.SearchCompletionSkill.ClassPath)
+            local function onLoaded(class)
+                if not valid(gm) or gm.DeskSearchManager~=m then return end
+                if valid(class) then
+                    gm.DeskCompletionSkillClass=class
+                    log('Desk completion skill preloaded')
+                else
+                    log('ERROR: could not preload desk completion skill '..path)
+                end
+            end
+            if UGCObjectUtility.AsyncLoadClass(path,onLoaded,nil)==false then onLoaded(nil) end
+        end
+        publishProgress(gm)
+    end
     return ok,detail
 end
 

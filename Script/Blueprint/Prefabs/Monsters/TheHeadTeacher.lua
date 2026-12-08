@@ -176,7 +176,7 @@ local H = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
 local C = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCapture")
 local Speech = UGCGameSystem.UGCRequire("Script.Gameplay.CharacterSpeech.CharacterSpeech")
 local Presentation = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CapturePresentation")
-local ENEMY_ARROW_CLASS_PATH = '/EscapeX/Asset/UI/EnemyArrow/WBP_HTEnemyArrow.WBP_HTEnemyArrow_C'
+local ArrowConfig = UGCGameSystem.UGCRequire("Script.UI.EnemyArrow.HTArrowConfig")
 
 destroyEnemyArrow = function(owner)
     owner.EnemyArrowGeneration = (owner.EnemyArrowGeneration or 0) + 1
@@ -197,7 +197,7 @@ local function createEnemyArrow(owner)
     local generation = (owner.EnemyArrowGeneration or 0) + 1
     owner.EnemyArrowGeneration = generation
     owner.EnemyArrowCreatePending = true
-    UGCWidgetUtility.CreateWidgetAsync(ENEMY_ARROW_CLASS_PATH, function(widget)
+    UGCWidgetUtility.CreateWidgetAsync(ArrowConfig.ClassPath, function(widget)
         if not KismetSystemLibrary.IsValid(owner)
             or owner.EnemyArrowGeneration ~= generation
             or owner.EnemyArrowWidget then

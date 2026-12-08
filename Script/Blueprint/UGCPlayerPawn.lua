@@ -1,5 +1,6 @@
 ---@class UGCPlayerPawn_C:BP_UGCPlayerPawn_C
 ---@field CurrentPropMesh UStaticMeshComponent
+---@field DefaultSceneRoot1 USceneComponent
 --Edit Below--
 local Flight = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMFlight')
 local InventoryConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryConfig')

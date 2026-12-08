@@ -4,11 +4,116 @@
 local P={}
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
+local ArrowConfig=UGCGameSystem.UGCRequire('Script.UI.EnemyArrow.HTArrowConfig')
 -- 给正常网络延迟留出余量，避免恢复中途动画时补播起步声。
 local OpenSoundMaxDelay = 0.25
 -- 判断引擎对象是否仍然有效。
 local function valid(o) return o~=nil and KismetSystemLibrary.IsValid(o) end
+-- 当前客户端的共享缓存由在场课桌持有，最后一张课桌离场时释放。
+local warmup
+local activeDesks=0
 local clockWarned=false
+
+-- 取得这批课桌共享的模型与类引用，也支持早于 Begin 到达的状态复制。
+local function getWarmup()
+    if not warmup then warmup={meshes={},classes={}} end
+    return warmup
+end
+
+-- 同一软路径只发一次请求，等待预加载的课桌共用完成回调。
+local function loadMesh(cache,path,callback)
+    if string.sub(path,1,1)~='/' then path=UGCGameSystem.GetUGCResourcesFullPath(path) end
+    local entry=cache.meshes[path]
+    if entry then
+        if valid(entry.mesh) then
+            callback(entry.mesh)
+            return
+        end
+        if entry.waiters then
+            entry.waiters[#entry.waiters+1]=callback
+            return
+        end
+    end
+    entry={waiters={callback}}
+    cache.meshes[path]=entry
+    local function onLoaded(mesh)
+        if warmup~=cache or not entry.waiters then return end
+        local waiters=entry.waiters
+        entry.waiters=nil
+        if valid(mesh) then
+            entry.mesh=mesh
+        else
+            cache.meshes[path]=nil
+            ugcprint('[DeskWarmup] ERROR: cannot load content mesh '..path)
+        end
+        for _,notify in ipairs(waiters) do notify(mesh) end
+    end
+    if UGCObjectUtility.AsyncLoadObject(path,onLoaded,nil)==false then onLoaded(nil) end
+end
+
+-- 一次启动一个请求，完成后延迟到后续帧再继续，避免多个首次加载集中在同一帧。
+local function startWarmup(cache)
+    if cache.started then return end
+    cache.started=true
+    local tasks={
+        {class=UGCGameSystem.GetUGCResourcesFullPath(Config.SearchCompletionSkill.ClassPath)},
+        {class=Config.TeacherClassPath},
+        {class=ArrowConfig.ClassPath},
+    }
+    local index=1
+    local function scheduleNext()
+        if warmup~=cache then return end
+        local task=tasks[index]
+        if not task then
+            ugcprint('[DeskWarmup] client preload queue finished')
+            return
+        end
+        index=index+1
+        cache.timer=UGCTimerUtility.CreateLuaTimer(Config.ClientPreloadInterval,function()
+            cache.timer=nil
+            if warmup~=cache then return end
+            if task.path then
+                loadMesh(cache,task.path,scheduleNext)
+                return
+            end
+            local done=false
+            local function onLoaded(class)
+                if warmup~=cache or done then return end
+                done=true
+                if valid(class) then
+                    cache.classes[task.class]=class
+                    ugcprint('[DeskWarmup] class preloaded '..task.class)
+                else
+                    ugcprint('[DeskWarmup] ERROR: cannot preload '..task.class)
+                end
+                scheduleNext()
+            end
+            if UGCObjectUtility.AsyncLoadClass(task.class,onLoaded,nil)==false then onLoaded(nil) end
+        end,false)
+    end
+    cache.timer=UGCTimerUtility.CreateLuaTimer(Config.ClientPreloadInterval,function()
+        cache.timer=nil
+        if warmup~=cache then return end
+        local rows=Config.GetContentRows()
+        local seen={}
+        for _,row in pairs(rows or {}) do
+            local mesh=row.Mesh
+            if type(row.Weight)=='number' and row.Weight>0 and mesh then
+                if type(mesh)=='string' then
+                    if not seen[mesh] then
+                        tasks[#tasks+1]={path=mesh}
+                        seen[mesh]=true
+                    end
+                elseif valid(mesh) then
+                    -- GetTableData 已解析的硬引用也要持有到课桌离场。
+                    cache.meshes[mesh]=mesh
+                end
+            end
+        end
+        if rows then ugcprint('[DeskWarmup] client content table prepared') end
+        scheduleNext()
+    end,false)
+end
 -- 与搜索交互共用服务端时间，时钟未就绪时等待下次更新。
 local function now()
     local t=DeskClock.ApproxServerNow()
@@ -104,6 +209,8 @@ local function prepareContent(a, s)
     local id, version = s.FinalOutcomeId, s.ResetVersion or 0
     if a.DeskContentVersion == version and a.DeskContentId == id then return end
     a.DeskContentVersion, a.DeskContentId, a.DeskContentReady = version, id, false
+    local request={}
+    a.DeskContentRequest=request
     component:SetVisibility(false,false)
     component:SetStaticMesh(nil)
     local base = initializeContentBase(a)
@@ -115,18 +222,29 @@ local function prepareContent(a, s)
     local outcome = Config.GetOutcome(id)
     local row = outcome and outcome.ContentRow
     if not row then return end
-    local mesh = row.Mesh
-    if type(mesh) == 'string' then mesh = UGCObjectUtility.LoadObject(mesh) end
-    if not valid(mesh) then
-        ugcprint('[DeskSearch] ERROR: DT_DeskContents missing Mesh for '..tostring(id))
-        return
+    local applyingState=true
+    local function applyMesh(mesh)
+        -- 复制重置或销毁先到时，旧请求不能把模型写回新一轮抽屉。
+        if not valid(a) or a.DeskContentRequest~=request or not valid(component) then return end
+        if not valid(mesh) then
+            ugcprint('[DeskSearch] ERROR: DT_DeskContents missing Mesh for '..tostring(id))
+            return
+        end
+        local offset = row.Offset
+        component:K2_SetRelativeLocation({X=base.X+offset.X,Y=base.Y+offset.Y,Z=base.Z+offset.Z},false,{},true)
+        component:K2_SetRelativeRotation(row.Rotation,false,{},true)
+        component:SetRelativeScale3D(row.Scale)
+        a.DeskContentReady = component:SetStaticMesh(mesh)
+        if a.DeskContentReady then
+            -- 即时命中缓存时，交由 Apply 决定显隐，避免沿用重置前的开屉姿态。
+            if not applyingState and a.DeskDrawerOpened then component:SetVisibility(true,false) end
+        else
+            ugcprint('[DeskSearch] ERROR: could not set Mesh for '..tostring(id))
+        end
     end
-    local offset = row.Offset
-    component:K2_SetRelativeLocation({X=base.X+offset.X,Y=base.Y+offset.Y,Z=base.Z+offset.Z},false,{},true)
-    component:K2_SetRelativeRotation(row.Rotation,false,{},true)
-    component:SetRelativeScale3D(row.Scale)
-    a.DeskContentReady = component:SetStaticMesh(mesh)
-    if not a.DeskContentReady then ugcprint('[DeskSearch] ERROR: could not set Mesh for '..tostring(id)) end
+    if type(row.Mesh)=='string' then loadMesh(getWarmup(),row.Mesh,applyMesh)
+    else applyMesh(row.Mesh) end
+    applyingState=false
 end
 
 -- 采样抽屉的开合姿态并更新内容物可见性。
@@ -202,6 +320,11 @@ end
 
 -- 在首次应用状态前记录蓝图实例的内容物基准位置。
 function P.Begin(a)
+    if not a.DeskPresentationActive then
+        a.DeskPresentationActive=true
+        activeDesks=activeDesks+1
+    end
+    startWarmup(getWarmup())
     initializeContentBase(a)
     a.DeskVisualSignature=nil
     P.Apply(a,a.DeskState)
@@ -209,6 +332,15 @@ end
 
 -- 课桌离开场景时停止计时器和序列。
 function P.End(a)
+    a.DeskContentRequest=nil
+    if a.DeskPresentationActive then
+        a.DeskPresentationActive=nil
+        activeDesks=activeDesks-1
+        if activeDesks==0 and warmup then
+            if warmup.timer then UGCTimerUtility.RemoveLuaTimer(warmup.timer) end
+            warmup=nil
+        end
+    end
     stopTimer(a)
     closeUI(a); stopSequence(a)
 end
