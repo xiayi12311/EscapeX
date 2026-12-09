@@ -13,6 +13,7 @@ end
 -- 初始化每个触发盒的独立一次性状态，仅在有权威的实例注册重叠回调。
 function BP_ASBoxTrigger:ReceiveBeginPlay()
     BP_ASBoxTrigger.SuperClass.ReceiveBeginPlay(self)
+    self:SetIsReplicated(false)
     self.ASHasTriggered = false
     -- 复制的触发盒可能继承已关闭的重叠标志。先设置碰撞预设，再恢复标志，避免被预设覆盖。
     self:SetCollisionProfileName('Trigger')
@@ -40,32 +41,32 @@ function BP_ASBoxTrigger:OnPlayerEnter(_, otherActor)
     if not ok or type(playerKey) ~= 'number' or playerKey < 0 then return end
     -- 胶囊和网格可能在同一帧分别触发重叠，先锁定再广播以免重复播放。
     self.ASHasTriggered = true
-    UnrealNetwork.CallUnrealRPC_Multicast(self, 'MulticastRPC_PlaySequence')
+    UnrealNetwork.CallUnrealRPC_Multicast(owner, 'MulticastRPC_PlaySequence',
+        self.SequenceComponentName, self.StopSequenceComponentName or '')
 end
 
 -- 在各端先停止同一 Actor 上配置的旧序列，再从头播放本盒的目标序列。空配置只播放目标。
-function BP_ASBoxTrigger:MulticastRPC_PlaySequence()
-    if not valid(self.ASTarget) then
-        ugcprint('[ASBoxTrigger] Actor Sequence unavailable: '..tostring(self.SequenceComponentName))
+function BP_ASBoxTrigger.PlayOwnerSequence(owner, sequenceName, stopName)
+    if not valid(owner) or type(sequenceName) ~= 'string' or sequenceName == '' then return end
+    local target = owner[sequenceName]
+    if not valid(target) or target.StartPlay == nil or target.StopPlay == nil then
+        ugcprint('[ASBoxTrigger] Actor Sequence unavailable: '..sequenceName)
         return
     end
 
-    local stopName = self.StopSequenceComponentName
-    if stopName and stopName ~= '' then
-        local owner = self:GetOwner()
-        local previousSequence = valid(owner) and owner[stopName] or nil
-        if stopName == self.SequenceComponentName or previousSequence == self.ASTarget then
+    if type(stopName) == 'string' and stopName ~= '' then
+        local previousSequence = owner[stopName]
+        if stopName == sequenceName or previousSequence == target then
             ugcprint('[ASBoxTrigger] Stop target is the playback target: '..stopName)
-        elseif valid(previousSequence) and previousSequence.StartPlay ~= nil and previousSequence.StopPlay ~= nil then
-            -- 先停止旧序列，让它完成状态恢复，再由新序列接管共享轨道上的对象。
+        elseif valid(previousSequence) and previousSequence.StopPlay ~= nil then
             previousSequence:StopPlay()
         else
             ugcprint('[ASBoxTrigger] Invalid stop Actor Sequence component: '..stopName)
         end
     end
 
-    self.ASTarget:StopPlay()
-    self.ASTarget:StartPlay(0, true)
+    target:StopPlay()
+    target:StartPlay(0, true)
 end
 
 -- 移除权威端的重叠回调并释放运行时序列引用。
