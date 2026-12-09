@@ -88,7 +88,7 @@ function PlayerController:GetAvailableServerRPCs()
         'ClientPushPullRejected', 'ServerRequestZombieStart', 'ClientZombieStartResult',
         'ServerOpenDefenseShop', 'ClientOpenDefenseShop', 'ClientDefenseShopDenied', 'RPC_Server_RequestHospitalShopState',
         'RPC_Server_BuyCommodity', 'RPC_Server_RefreshHospitalShop', 'RPC_Server_LockHospitalShop',
-        'RPC_Client_HospitalShopState',
+        'RPC_Client_HospitalShopState', 'ServerBuyDisplayCommodity',
         'ServerRequestZombieBoard', 'ServerCompleteZombieBoard', 'ServerCancelZombieBoard', 'ClientZombieBoardResult',
         'ServerRequestBossBreakShot'
 end
@@ -144,6 +144,18 @@ end
 
 function PlayerController:ClientDefenseShopDenied(point)
     if self == UGCGameSystem.GetLocalPlayerController() then ZombieStartFocus.ShopDenied(point) end
+end
+
+-- 受理当前控制器的展示点购买请求，价格和商品编号均由服务器读取。
+function PlayerController:ServerBuyDisplayCommodity(point, request)
+    if self:HasAuthority() then Shop.BuyDisplay(self, point, request) end
+end
+
+-- 将购买结果交给当前本地交互视图，目标销毁时仍能给出购买反馈。
+function PlayerController:ClientDisplayCommodityResult(request, message, success)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        ZombieStartFocus.DisplayResult(request, message, success)
+    end
 end
 
 function PlayerController:RPC_Server_RequestHospitalShopState()

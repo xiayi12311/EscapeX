@@ -30,11 +30,12 @@ function RandomShop.IsInteger(Value, Minimum)
         and Value >= Minimum and Value == math.floor(Value)
 end
 
-function RandomShop.IsPurchasable(Row)
+-- 校验商品的定价与发放数据。仅展示件不依赖普通商店的销售标签。
+function RandomShop.IsPurchasable(Row, display)
     return RandomShop.IsInteger(Row.CommodityID, 1) and RandomShop.IsInteger(Row.Price, 0)
         and RandomShop.IsInteger(Row.MaxCommodityCount, 0)
         and RandomShop.IsInteger(Row.ItemID, 1) and RandomShop.IsInteger(Row.ItemNum, 1)
-        and RandomShop.ValidTags(Row)
+        and ((display and Row.bDisplayOnly == true) or (Row.bDisplayOnly ~= true and RandomShop.ValidTags(Row)))
 end
 
 -- 开放条件仅来自独立池表；先过滤，后求有效权重，不读取商品表上的旧列。

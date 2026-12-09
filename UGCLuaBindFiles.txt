@@ -53,6 +53,7 @@ Script/Blueprint/UGCGameState.lua
 Script/Blueprint/UGCPlayerController.lua
 Script/Blueprint/UGCPlayerPawn.lua
 Script/Blueprint/UGCPlayerState.lua
+Script/Blueprint/ZombieSurvival/Points/BP_DisplayCommodity.lua
 Script/Blueprint/ZombieSurvival/Points/BP_ZS_BoardVisual.lua
 Script/Blueprint/ZombieSurvival/Points/BP_ZS_ShopPoint.lua
 Script/Blueprint/ZombieSurvival/Points/BP_ZS_StartPoint.lua
@@ -128,6 +129,7 @@ Script/Gameplay/ZombieDefense/DefenseWindowGeometry.lua
 Script/Gameplay/ZombieDefense/DefenseWindowQueue.lua
 Script/Gameplay/ZombieDefense/DefenseWorldPoints.lua
 Script/Gameplay/ZombieDefense/DefenseZombieAssault.lua
+Script/Gameplay/ZombieDefense/DisplayCommodity.lua
 Script/MIG/Blueprint/AI_PatientMonster/WBP_Interact_patient.lua
 Script/MIG/UI/Hospital/WBP_Interact.lua
 Script/Sequences/BP_ASBoxTrigger.lua
@@ -149,6 +151,7 @@ Script/UI/Hospital/WBP_HospitalShop.lua
 Script/UI/Hospital/WBP_HospitalShopItem.lua
 Script/UI/Hospital/WBP_HospitalShopPermanent.lua
 Script/UI/Hospital/WBP_HospitalShopRandom.lua
+Script/UI/Shop/WBP_DisplayCommodity.lua
 Script/UI/WBP_BlackBoard.lua
 Script/UI/WBP_ClassroomSearchHUD.lua
 Script/UI/ZombieSurvival/WBP_ZS_StatusHUD.lua

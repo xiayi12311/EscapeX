@@ -12,7 +12,7 @@ local function ReadTable(Name)
 end
 
 local function IsSellable(Row, Packages)
-    if not Rules.IsPurchasable(Row) or (Row.ItemType ~= 1 and Row.ItemType ~= 2 and Row.ItemType ~= 4) then
+    if not Rules.IsPurchasable(Row, true) or (Row.ItemType ~= 1 and Row.ItemType ~= 2 and Row.ItemType ~= 4) then
         return false
     end
     local OK, Plan = pcall(Delivery.BuildPlan, Row, Packages)
@@ -28,20 +28,22 @@ end
 
 function M.Context()
     local Packages = Delivery.IndexPackages(ReadTable('YX_ShopDeliveryTable'))
-    local Rows, ByID, Seen = {}, {}, {}
+    local Rows, ByID, DisplayByID, Seen = {}, {}, {}, {}
     for _, Row in pairs(ReadTable('YX_CommodityTable')) do
         local ID = Row.CommodityID
         if Rules.IsInteger(ID, 1) then
             if Seen[ID] then
                 ByID[ID] = nil
+                DisplayByID[ID] = nil
             elseif IsSellable(Row, Packages) then
-                ByID[ID] = Row
+                DisplayByID[ID] = Row
+                if Row.bDisplayOnly ~= true then ByID[ID] = Row end
             end
             Seen[ID] = true
         end
     end
     for _, Row in pairs(ByID) do Rows[#Rows + 1] = Row end
-    return {Rows = Rows, ByID = ByID, Offers = {}, Packages = Packages,
+    return {Rows = Rows, ByID = ByID, DisplayByID = DisplayByID, Offers = {}, Packages = Packages,
         PoolRows = ReadTable('YX_ShopRandomPoolTable')}
 end
 

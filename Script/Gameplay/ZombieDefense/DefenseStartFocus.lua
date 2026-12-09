@@ -3,6 +3,8 @@ local UI = UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullConfig').I
 local Catalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 local Start = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseStartInteraction')
 local World = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWorldPoints')
+local Display = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DisplayCommodity')
+local Stock = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseShopStock')
 local M = {}
 local current
 local ShopView = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DefenseShopPresentation")
@@ -19,14 +21,18 @@ local function target(c, pawn)
     if not size then return nil end
     local ok, _, dir = GameplayStatics.DeprojectScreenToWorld(pc, {X=size.X/2, Y=size.Y/2})
     if not ok or not dir then return nil end
-    local finish = {X=camera.X+dir.X*Start.Config.Range, Y=camera.Y+dir.Y*Start.Config.Range,
-        Z=camera.Z+dir.Z*Start.Config.Range}
+    local reach = math.max(Start.Config.Range, Display.MaxRange)
+    local finish = {X=camera.X+dir.X*reach, Y=camera.Y+dir.Y*reach, Z=camera.Z+dir.Z*reach}
     local hits = {}
     KismetSystemLibrary.LineTraceMultiForObjects(pc, camera, finish, {0,1}, false,
         {pawn}, 0, hits, true, {R=1,G=0,B=0,A=1}, {R=0,G=1,B=0,A=1}, 0.1)
     for _, hit in ipairs(hits) do
         local actor = hit.Actor and hit.Actor:Get()
         if valid(actor) then
+            if Display.IsPoint(actor) then
+                if Display.InRange(actor, pawn) and actor.RemainingSales ~= 0 then return actor, true end
+                return nil
+            end
             if UE.IsA(actor, c.class) and actor.Enabled == true and Start.InRange(actor,pawn) then return actor end
             return nil
         end
@@ -52,31 +58,95 @@ local function nearbyShop(c, pawn)
     return best
 end
 
+-- 两个购买入口共用请求序号。价格、余额和发货由服务器重新读取。
+local function buyDisplay(c)
+    local point = c.target
+    local pawn = UGCGameSystem.GetLocalPlayerPawn()
+    if current ~= c or ShopView.IsOpen() or c.displayPending or not c.displayRow or not valid(point)
+        or not Display.InRange(point,pawn) or point.RemainingSales < -1 or point.RemainingSales == 0 then return end
+    local request = (c.pc.DisplayCommoditySequence or 0) + 1
+    c.pc.DisplayCommoditySequence = request
+    c.displayPending = {Request = request, Point = point}
+    c.displayMessage = nil
+    UnrealNetwork.CallUnrealRPC(c.pc,c.pc,'ServerBuyDisplayCommodity',point,request)
+end
+
+-- 延迟创建面板，在同一局中复用控件，异步完成后以最新准星目标为准。
+local function updateDisplay(c, pawn)
+    if not c.displayRow then
+        if valid(c.displayWidget) then c.displayWidget:SetVisibility(ESlateVisibility.Collapsed) end
+        return
+    end
+    if not c.displayWidget then
+        if c.loadingDisplay then return end
+        c.loadingDisplay = true
+        UGCWidgetUtility.CreateWidgetAsync(UGCGameSystem.GetUGCResourcesFullPath(Display.WidgetPath), function(widget)
+            if current ~= c then
+                if valid(widget) then UGCWidgetUtility.DestroyWidget(widget) end
+                return
+            end
+            if not valid(widget) then ugcprint('[DisplayCommodity] purchase widget unavailable'); return end
+            c.displayWidget = widget
+            widget:SetVisibility(ESlateVisibility.Collapsed)
+            widget:AddToViewport(21)
+            widget.BuyHandler = function() buyDisplay(c) end
+        end)
+        return
+    end
+    local widget = c.displayWidget
+    if widget.LastCommodity ~= c.displayRow then
+        widget.LastCommodity = c.displayRow
+        widget:SetCommodity(c.displayRow)
+    end
+    local remaining = c.target.RemainingSales
+    local price = pawn.EscapeXGMUnlimitedShop == true and 0 or c.displayRow.Price
+    local busy = c.displayPending ~= nil
+    if widget.LastRemaining ~= remaining or widget.LastPrice ~= price or widget.LastBusy ~= busy
+        or widget.LastMessage ~= c.displayMessage then
+        widget.LastRemaining, widget.LastPrice, widget.LastBusy, widget.LastMessage = remaining,price,busy,c.displayMessage
+        widget:SetPurchaseState(remaining,price,busy,c.displayMessage)
+    end
+    widget:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+end
+
+-- 仅消费正在等待的请求结果，售罄销毁时仍保留成功反馈。
+function M.DisplayResult(request, message, success)
+    local c = current
+    if not c or not c.displayPending or c.displayPending.Request ~= request then return end
+    local point = c.displayPending.Point
+    c.displayPending = nil
+    if c.target == point and valid(point) then c.displayMessage = message end
+    if success then c.pc:ClientSchoolTip(message) end
+end
+
 function M.Update()
     local c = current
     if not c or not valid(c.widget) then return end
     if ShopView.IsOpen() then
         c.widget:SetVisibility(ESlateVisibility.Collapsed)
+        if valid(c.displayWidget) then c.displayWidget:SetVisibility(ESlateVisibility.Collapsed) end
         return
     end
     local pawn = UGCGameSystem.GetLocalPlayerPawn()
-    local point, shop
+    local point, shop, display
     if valid(pawn) then
-        point = target(c, pawn)
+        point, display = target(c, pawn)
         if not point then point = nearbyShop(c, pawn); shop = point ~= nil end
     end
-    c.shop = shop
+    c.shop, c.display = shop, display
     if point ~= c.target then
-        c.error = nil
+        c.error, c.displayMessage = nil, nil
+        c.displayRow = display and Stock.Context().DisplayByID[point.CommodityID] or nil
         clear(c); c.target = point
         if valid(point) then UGCGameSystem.DrawOutline(point,true,UI.OutlineThickness,UI.OutlineColor) end
         c.widget:ResetWorldAnchor()
     end
-    local show = valid(point)
+    updateDisplay(c, pawn)
+    local show = valid(point) and (not display or c.displayRow ~= nil)
     c.widget:SetButtonVisible(show)
     local projected = false
     if show then
-        local label = shop and (c.error or '商店') or point.DefenseStarted and Start.Config.StartedLabel
+        local label = display and '购买' or shop and (c.error or '商店') or point.DefenseStarted and Start.Config.StartedLabel
             or (c.pending and Start.Config.PendingLabel or (c.error and ('启动失败: '..c.error) or Start.Config.Label))
         c.widget.WBP_Interact_Left:Configure(c.widget,label)
         projected = c.widget:SetWorldAnchor(c.pc,point.InteractionPoint:K2_GetComponentLocation())
@@ -118,6 +188,7 @@ function M.Begin(pc)
         widget:SetRequestHandler(function()
             local point = c.target
             if current ~= c or ShopView.IsOpen() or not valid(point) then return end
+            if c.display then buyDisplay(c); return end
             if c.shop then
                 c.error = nil
                 UnrealNetwork.CallUnrealRPC(pc,pc,'ServerOpenDefenseShop',point)
@@ -147,5 +218,6 @@ function M.End(pc)
     if c.shopTimer then UGCTimerUtility.RemoveLuaTimer(c.shopTimer) end
     if c.timer then UGCTimerUtility.RemoveLuaTimer(c.timer) end
     if valid(c.widget) then UGCWidgetUtility.DestroyWidget(c.widget) end
+    if valid(c.displayWidget) then UGCWidgetUtility.DestroyWidget(c.displayWidget) end
 end
 return M

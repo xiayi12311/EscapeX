@@ -1,5 +1,6 @@
 -- 仅由服务器控制器调用；价格、次数和发货均不信任客户端。
 local HospitalShopService = {}
+local Display = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DisplayCommodity")
 local RandomShop = UGCGameSystem.UGCRequire("Script.utils.HospitalShopRandom")
 local Delivery = UGCGameSystem.UGCRequire("Script.utils.HospitalShopDelivery")
 local Stock = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DefenseShopStock")
@@ -13,6 +14,17 @@ end
 local function IsInteger(Value, Minimum)
     return type(Value) == "number" and Value == Value and Value < math.huge
         and Value >= Minimum and Value == math.floor(Value)
+end
+
+-- 返回当前余额帐本。展示点和学校常驻商店使用同一份 GameMode 玩家记录。
+local function PlayerRecord(Owner, Key, StartingFunds)
+    Owner.ShopPlayers = Owner.ShopPlayers or {}
+    local Record = Owner.ShopPlayers[Key]
+    if not Record then
+        Record = { BoughtCounts = {}, Funds = StartingFunds }
+        Owner.ShopPlayers[Key] = Record
+    end
+    return Record
 end
 
 local function EnsureRound(PC)
@@ -54,12 +66,7 @@ local function EnsureRound(PC)
         Owner, RoundID, Wave = Run, Run.Session.InstanceId, math.max(1, Run.Session.WaveIndex)
     end
 
-    Owner.ShopPlayers = Owner.ShopPlayers or {}
-    local Record = Owner.ShopPlayers[Key]
-    if not Record then
-        Record = { BoughtCounts = {}, Funds = Config.StartingFunds }
-        Owner.ShopPlayers[Key] = Record
-    end
+    local Record = PlayerRecord(Owner, Key, Config.StartingFunds)
     PC.HospitalShopPlayerRecord = Record
     PC.HospitalShopTransactionFault = Record.Fault
     PC.HospitalCommodityBoughtCount = Record.BoughtCounts
@@ -213,11 +220,42 @@ function HospitalShopService.SendState(PC)
     PC.DefenseShopMessage = nil
 end
 
+-- 扣款并发货。发货失败会撤销本次物品变动并退钱，无法撤销时锁定该余额帐本。
+local function GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
+    local Cost = Pawn.EscapeXGMUnlimitedShop == true and 0 or Data.Price
+    if Record.Funds < Cost then return "资金不足" end
+    local Before = Delivery.Snapshot(Pawn, Plan)
+    local Transaction = { CommodityID = Data.CommodityID, Price = Cost, RequestID = RequestID,
+        DeliveryPlan = Delivery.Copy(Plan), Before = Before }
+    local function SetFault(Fault)
+        Record.Fault = Fault
+        if PC.HospitalShopPlayerRecord == Record then PC.HospitalShopTransactionFault = Fault end
+    end
+    Record.Funds = Record.Funds - Cost
+    SetFault(Transaction)
+    local AddedOK, Added = pcall(Delivery.Give, Pawn, Plan)
+    if AddedOK then
+        SetFault(nil)
+        return "购买成功：" .. tostring(Data.Name), true
+    end
+    local Restored, Error = pcall(Delivery.Rollback, Pawn, Before)
+    if Restored then
+        Record.Funds = Record.Funds + Cost
+        SetFault(nil)
+        ugcprint("[HospitalShop] delivery failed and refunded id=" .. tostring(Data.CommodityID) .. " result=" .. tostring(Added))
+        return "物品未完整发放，已退款，请检查背包空间或商品配置"
+    end
+    ugcprint("[HospitalShop] TRANSACTION_FAULT id=" .. tostring(Data.CommodityID) .. " rollback=" .. tostring(Error))
+    return "发货状态异常，请检查服务器日志"
+end
+
 local function ExecutePurchase(PC, Manager, ID, RoundID, Day, OfferVersion)
     if not Manager or not Manager.HospitalShopRoundID then return "商店暂不可用" end
     if RoundID ~= Manager.HospitalShopRoundID then return "本局信息已更新，请重新购买" end
     if PC.HospitalShopTransactionFault then return "发货状态异常，请检查服务器日志" end
     local Daily, _, Context = EnsureDaily(PC, Manager)
+    -- 当前渠道目录同时拦截已锁定或已进入当日快照的旧商品。
+    if not Context.ByID[ID] then return "商品不存在" end
     local Data
     for Index, OfferID in ipairs(Daily.IDs) do if OfferID == ID then Data = Daily.Offers[Index] end end
     Data = Data or CaptureOffer(ID, Context)
@@ -243,32 +281,15 @@ local function ExecutePurchase(PC, Manager, ID, RoundID, Day, OfferVersion)
         ugcprint("[HospitalShop] invalid commodity id=" .. tostring(ID) .. " error=" .. tostring(Plan))
         return "商品发货配置无效，请检查物品类型与发货表"
     end
-    local Before = Delivery.Snapshot(Manager.Pawn, Plan)
-    local Transaction = { CommodityID = ID, Price = Cost, RequestID = PC.HospitalShopLastRequestID,
-        DeliveryPlan = Delivery.Copy(Plan), Before = Before }
-    Record.Funds = Record.Funds - Cost
-    SetTransactionFault(PC, Transaction)
-    local AddedOK, Added = pcall(Delivery.Give, Manager.Pawn, Plan)
-    if AddedOK then
+    local Message, Success = GivePaid(PC, Record, Manager.Pawn, Data, Plan, PC.HospitalShopLastRequestID)
+    if Success then
         if not Unlimited then Counts[ID] = Bought + 1 end
-        local Lock = PC.HospitalShopPlayerRecord.RandomLock
-        if Lock and Lock.Data.CommodityID == ID then PC.HospitalShopPlayerRecord.RandomLock = nil end
-        SetTransactionFault(PC, nil)
+        local Lock = Record.RandomLock
+        if Lock and Lock.Data.CommodityID == ID then Record.RandomLock = nil end
         ugcprint(string.format("[HospitalShop] bought id=%d request=%d round=%s cost=%d count=%d",
             ID, PC.HospitalShopLastRequestID, RoundID, Cost, Counts[ID] or 0))
-        return "购买成功：" .. tostring(Data.Name), true
     end
-
-    local Restored, Error = pcall(Delivery.Rollback, Manager.Pawn, Before)
-    if Restored then
-        Record.Funds = Record.Funds + Cost
-        SetTransactionFault(PC, nil)
-        ugcprint("[HospitalShop] delivery failed and refunded id=" .. tostring(ID) .. " result=" .. tostring(Added))
-        return "物品未完整发放，已退款，请检查背包空间或商品配置"
-    end
-    -- 原生接口异常且无法完整回滚时禁止继续交易，保留扣款和审计信息供排查。
-    ugcprint("[HospitalShop] TRANSACTION_FAULT id=" .. tostring(ID) .. " rollback=" .. tostring(Error))
-    return "发货状态异常，请检查服务器日志"
+    return Message, Success
 end
 
 local function RunAction(PC, RequestID, Callback)
@@ -365,6 +386,48 @@ function HospitalShopService.Lock(PC, ID, RequestID, RoundID, Day, OfferVersion)
         Daily.OfferVersion = Record.RandomOfferSerial
         return Record.RandomLock and "商品已锁定，跨波与刷新保留" or "商品已解锁"
     end)
+end
+
+-- 仅信任服务端地图实例和商品表。点位锁跨玩家，余额锁与普通商店共用。
+function HospitalShopService.BuyDisplay(PC, Point, RequestID)
+    if not IsInteger(RequestID, 1) or RequestID > 2147483647
+        or RequestID <= (PC.DisplayShopLastRequestID or 0) then return end
+    PC.DisplayShopLastRequestID = RequestID
+    local function Reply(Message, Success)
+        UnrealNetwork.CallUnrealRPC(PC, PC, "ClientDisplayCommodityResult", RequestID, Message, Success == true)
+    end
+    if PC.bHospitalShopBuying then Reply("交易处理中"); return end
+    local GM = UGCGameSystem.GetGameMode()
+    local Key = UGCGameSystem.GetPlayerKeyByPlayerController(PC)
+    local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
+    if not Valid(GM) or not IsInteger(Key, 0) or not UGCPlayerStateSystem.IsAlive(Key)
+        or not Display.IsPoint(Point) or not Display.IsReachable(PC, Point, Pawn) then
+        Reply("展示点不可购买")
+        return
+    end
+    local Remaining = Point.RemainingSales
+    if Remaining ~= -1 and not IsInteger(Remaining, 1) then Reply("已售罄"); return end
+    local Record = PlayerRecord(GM, Key, Catalog.Shops.SpawnShop.StartingFunds)
+    if Point.DisplaySaleBusy or Record.bBusy then Reply("交易处理中"); return end
+    if Record.Fault then Reply("发货状态异常，请检查服务器日志"); return end
+
+    Point.DisplaySaleBusy, Record.bBusy = true, true
+    local OK, Message, Success = pcall(function()
+        local Context = Stock.Context()
+        local Data = Context.DisplayByID[Point.CommodityID]
+        if not Data then return "商品不存在" end
+        local Plan = Delivery.BuildPlan(Data, Context.Packages)
+        return GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
+    end)
+    if OK and Success and Remaining > 0 then Point.RemainingSales = Remaining - 1 end
+    Point.DisplaySaleBusy, Record.bBusy = false, false
+    if not OK then
+        ugcprint("[DisplayCommodity] purchase error request=" .. tostring(RequestID) .. " error=" .. tostring(Message))
+        Reply("商店操作失败，请查看日志")
+        return
+    end
+    Reply(Message, Success)
+    if Point.RemainingSales == 0 then Point:K2_DestroyActor() end
 end
 
 return HospitalShopService
