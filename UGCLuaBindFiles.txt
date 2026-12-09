@@ -44,6 +44,7 @@ Script/Blueprint/Prefabs/Skills/ZS_WindowVault.lua
 Script/Blueprint/Prefabs/Triggers/BP_AirWall.lua
 Script/Blueprint/Prefabs/Triggers/BP_Class2GymTrigger.lua
 Script/Blueprint/Prefabs/Triggers/BP_DeskCountTeacherSpawner.lua
+Script/Blueprint/Prefabs/Triggers/BP_GYMChaseTrigger.lua
 Script/Blueprint/Prefabs/Triggers/BP_GymStageTrigger.lua
 Script/Blueprint/Prefabs/Triggers/BP_RedLightCheckpoint.lua
 Script/Blueprint/Prefabs/Triggers/BP_RedLightDetector.lua
@@ -81,7 +82,9 @@ Script/Gameplay/Desk/DeskSearchService.lua
 Script/Gameplay/Desk/DeskTeacherSpawner.lua
 Script/Gameplay/FirstPerson.lua
 Script/Gameplay/Gym/Class2Gym.lua
+Script/Gameplay/Gym/GymChase.lua
 Script/Gameplay/Gym/GymStage.lua
+Script/Gameplay/Gym/StageSequence.lua
 Script/Gameplay/Interaction/DeskClock.lua
 Script/Gameplay/Interaction/DeskFocusPresentation.lua
 Script/Gameplay/Interaction/FocusState.lua
@@ -135,8 +138,7 @@ Script/UI/Backpack/BackpackDropRules.lua
 Script/UI/Backpack/BackpackPanelDrag.lua
 Script/UI/Backpack/WBP_BackPackCell.lua
 Script/UI/Backpack/WBP_BackPackPanel.lua
-Script/UI/EnemyArrow/HTArrowConfig.lua
-Script/UI/EnemyArrow/HTArrowState.lua
+Script/UI/EnemyArrow/BP_EnemyArrowComponent.lua
 Script/UI/EnemyArrow/WBP_HTEnemyArrow.lua
 Script/UI/GlobalHUD/HUD.lua
 Script/UI/GlobalHUD/WBP_GlobalGameHUD.lua

@@ -30,12 +30,6 @@ local function viewFor(pc)
     return view
 end
 
--- 注册、更新或清除一个玩法的阶段。多个玩法重叠时选优先级最高的阶段。
-function HUD.SetStage(pc, key, stage)
-    local view = viewFor(pc)
-    if view then view.stages[key] = stage end
-end
-
 -- 用剩余秒数临时覆盖当前阶段的提示。传 nil 只清除来自同一对象的倒计时。
 function HUD.SetStageHintCountdown(pc, source, session, seconds, suffix)
     if seconds == nil then
@@ -135,6 +129,7 @@ local function updateStage(view, now)
             stage,stageKey=candidate,key
         end
     end
+    if stage and stage.Hidden then stage=nil end
     if stage then updateStageHint(view,stage,now) end
     if stage==view.lastStage then return end
     view.lastStage=stage
@@ -143,7 +138,7 @@ local function updateStage(view, now)
     if not stage then return end
     w.Title:SetText(stage.Title)
     w.CountText:SetText(stage.CountText or '')
-    local countVisibility=stage.TitleOnly and ESlateVisibility.Collapsed or ESlateVisibility.HitTestInvisible
+    local countVisibility=(stage.TitleOnly or stage.HideCount) and ESlateVisibility.Collapsed or ESlateVisibility.HitTestInvisible
     w.CountText_Wrapper:SetVisibility(countVisibility)
     if valid(w.HeaderDivider) then w.HeaderDivider:SetVisibility(countVisibility) end
     local value=not stage.TitleOnly and stage.Percent or nil
@@ -152,6 +147,14 @@ local function updateStage(view, now)
         w.StageProgress:SetPercent(math.max(0,math.min(1,value)))
         w.StageProgress:SetFillColorAndOpacity(stage.Color or view.defaultFill)
     end
+end
+
+-- 注册、更新或清除一个玩法的阶段。播放过场前可立即应用当前优先级最高的阶段。
+function HUD.SetStage(pc, key, stage, immediate)
+    local view = viewFor(pc)
+    if not view then return end
+    view.stages[key] = stage
+    if immediate and view.controls then updateStage(view,UGCGameSystem.GetTimeSeconds(pc)) end
 end
 
 -- 创建一条无边框的物品 UMG。异步图标只更新仍在队列里的当前行。

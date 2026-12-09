@@ -5,15 +5,17 @@ local DeskOutcomeConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOut
 local InventoryPickup = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryPickup')
 local GymStage = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymStage')
 local Class2Gym = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
+local GymChase = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymChase')
 local UGCGameState = {
     ClassAirWallsRemoved = false,
     ClassroomSearchProgress = {Active=false,Count=0},
     GymExplorationState = GymStage.State.Idle,
     Class2GymProgress = {Phase='Idle'},
+    GymChaseProgress = {Phase='Idle'},
 }
 
 function UGCGameState:GetReplicatedProperties()
-    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState', 'Class2GymProgress'
+    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState', 'Class2GymProgress', 'GymChaseProgress'
 end
 
 -- 状态复制时同步本地玩家的体育馆阶段和已加载的世界终点标记。
@@ -26,6 +28,13 @@ end
 function UGCGameState:OnRep_Class2GymProgress()
     if not KismetSystemLibrary.IsDedicatedServer(self) then
         Class2Gym.RefreshLocal(UGCGameSystem.GetLocalPlayerController(),self)
+    end
+end
+
+-- 在本地同步体育馆追逐的过场和阶段提示，专用服务器只维护复制状态。
+function UGCGameState:OnRep_GymChaseProgress()
+    if not KismetSystemLibrary.IsDedicatedServer(self) then
+        GymChase.RefreshLocal(UGCGameSystem.GetLocalPlayerController(),self)
     end
 end
 
@@ -51,6 +60,7 @@ end
 
 -- end
 function UGCGameState:ReceiveEndPlay(reason)
+    GymChase.Shutdown(self)
     InventoryPickup.Clear(self)
     self.SuperClass.ReceiveEndPlay(self,reason)
 end

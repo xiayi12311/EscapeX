@@ -1,5 +1,6 @@
 -- 管理教室到体育馆的共享阶段、过场时间轴与追逐班主任。过场只在本地客户端实际播放。
 local Clock = UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
+local StageSequence = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.StageSequence')
 local HUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local Teacher = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTCommon')
 local Desk = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
@@ -10,7 +11,6 @@ local StageKey = 'class2gym'
 local StageInfo = {Priority=25, Title='逃往体育馆', TitleOnly=true}
 local ChaseSpeed = 400
 local DisabledRouteGroup = 'HT_Route1'
-local StartLeadSeconds = 0.35
 local UpdateSeconds = 0.1
 
 -- 写入可按阶段定位的诊断，避免在追逐轮询中重复记录同一错误。
@@ -18,45 +18,9 @@ local function log(text)
     ugcprint('[Class2GYM] '..text)
 end
 
--- 创建可测量的序列播放器。只给目标客户端的播放器启用过场输入限制。
-local function createPlayer(context, sequence, localPlayback)
-    local class = UE.LoadClass('/Script/LevelSequence.LevelSequencePlayer')
-    local factory = Teacher.valid(class) and UGCObjectUtility.GetClassDefaultObject(class)
-    if not Teacher.valid(factory or nil) then return nil end
-    return factory.CreateLevelSequencePlayer(context, sequence, {
-        LoopCount=0, PlayRate=1, StartTime=0, bRestoreState=true,
-        bDisableMovementInput=localPlayback, bDisableLookAtInput=localPlayback,
-    }, nil)
-end
-
--- 回收本地延时和播放器。先清空引用，避免播放器停止时回调重复销毁。
+-- 释放本地过场资源，供玩家控制器离开时调用。
 function Class2Gym.ClearLocal(pc)
-    local view = pc.Class2GymPlayback
-    if not view then return end
-    pc.Class2GymPlayback = nil
-    if view.Timer then UGCTimerUtility.RemoveLuaTimer(view.Timer) end
-    if Teacher.valid(view.Player) and view.Player:IsPlaying() then view.Player:Stop() end
-    if Teacher.valid(view.Actor) then view.Actor:K2_DestroyActor() end
-end
-
--- 自然播完即恢复本地过场输入与镜头，玩法转换仍使用共享状态。
-function Class2Gym.OnLocalFinished(pc)
-    Class2Gym.ClearLocal(pc)
-end
-
--- 根据服务器开始时间播放或追帧。较晚接到复制的客户端从余下时间继续播放。
-local function playLocal(pc, view)
-    view.Timer = nil
-    if not Teacher.valid(pc) or pc.Class2GymPlayback ~= view then return end
-    local now = Clock.ApproxServerNow(pc)
-    if not now or not Teacher.valid(view.Player) or now >= view.EndsAt then
-        Class2Gym.ClearLocal(pc)
-        return
-    end
-    local elapsed = math.max(0, now-view.StartsAt)
-    if elapsed > 0 then view.Player:JumpToPosition(view.Player:GetPlaybackStartSeconds()+elapsed) end
-    view.Player.OnFinished:Add(Class2Gym.OnLocalFinished, pc)
-    view.Player:Play()
+    StageSequence.ClearLocal(pc,'Class2Gym')
 end
 
 -- 从复制状态恢复当前客户端的过场或顶部提示，可从 BeginPlay 和 OnRep 调用。
@@ -65,27 +29,7 @@ function Class2Gym.RefreshLocal(pc, gs)
     local phase = Teacher.valid(gs) and gs.Class2GymProgress
     HUD.SetStage(pc, StageKey, phase and phase.Phase=='Chasing'
         and gs.GymExplorationState==0 and StageInfo or nil)
-    if not phase or phase.Phase~='Cutscene' then Class2Gym.ClearLocal(pc); return end
-    if pc.Class2GymPlayedAt == phase.StartsAt then return end
-    local now = Clock.ApproxServerNow(pc)
-    if not now or now >= phase.EndsAt then return end
-    pc.Class2GymPlayedAt = phase.StartsAt
-    local sequence = UE.LoadObject(phase.Path)
-    if not Teacher.valid(sequence) then log('ERROR: cannot load client sequence '..phase.Path); return end
-    local player, actor = createPlayer(pc, sequence, true)
-    if not Teacher.valid(player) or not Teacher.valid(actor) then
-        if Teacher.valid(actor) then actor:K2_DestroyActor() end
-        log('ERROR: cannot create client sequence player')
-        return
-    end
-    local view = {Player=player,Actor=actor,StartsAt=phase.StartsAt,EndsAt=phase.EndsAt}
-    pc.Class2GymPlayback = view
-    local delay = phase.StartsAt-now
-    if delay > 0 then
-        view.Timer = UGCTimerUtility.CreateLuaTimer(delay,function() playLocal(pc,view) end,false)
-    else
-        playLocal(pc,view)
-    end
+    StageSequence.RefreshLocal(pc,'Class2Gym',phase and phase.Phase=='Cutscene' and phase or nil)
 end
 
 -- 替换不同阶段的原子快照，晚加入者也能读取整个时间轴。
@@ -205,19 +149,16 @@ function Class2Gym.Start(trigger)
         log('ERROR: spawn point, teacher class or server clock unavailable')
         return false
     end
-    local player, actor = createPlayer(trigger,sequence,false)
-    local length = Teacher.valid(player) and player:GetLength()
-    if Teacher.valid(actor) then actor:K2_DestroyActor() end
-    local path = KismetSystemLibrary.GetPathName(sequence)
-    if type(length)~='number' or not (length>0 and length<math.huge) or type(path)~='string' or path=='' then
+    local timeline = StageSequence.BuildTimeline(trigger,sequence,now)
+    if not timeline then
         log('ERROR: invalid cutscene length or path')
         return false
     end
-    local starts = now+StartLeadSeconds
-    local run = {World=gm,TeacherClass=teacherClass,EndsAt=starts+length,Passed={},
+    local run = {World=gm,TeacherClass=teacherClass,EndsAt=timeline.EndsAt,Passed={},
         SpawnLocation=point:K2_GetComponentLocation(),SpawnRotation=point:K2_GetComponentRotation()}
     gm.Class2GymRun = run
-    publish(gs,{Phase='Cutscene',Path=path,StartsAt=starts,EndsAt=run.EndsAt})
+    timeline.Phase = 'Cutscene'
+    publish(gs,timeline)
     run.Timer = UGCTimerUtility.CreateLuaTimer(UpdateSeconds,function() update(gm,gs,run) end,true,'EscapeX.Class2GYM')
     return true
 end

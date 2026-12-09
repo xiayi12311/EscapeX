@@ -4,7 +4,6 @@
 local P={}
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
-local ArrowConfig=UGCGameSystem.UGCRequire('Script.UI.EnemyArrow.HTArrowConfig')
 -- 给正常网络延迟留出余量，避免恢复中途动画时补播起步声。
 local OpenSoundMaxDelay = 0.25
 -- 判断引擎对象是否仍然有效。
@@ -57,8 +56,8 @@ local function startWarmup(cache)
     cache.started=true
     local tasks={
         {class=UGCGameSystem.GetUGCResourcesFullPath(Config.SearchCompletionSkill.ClassPath)},
+        -- 班主任通过组件硬引用控件，加载怪物类时会一并预热其箭头资源。
         {class=Config.TeacherClassPath},
-        {class=ArrowConfig.ClassPath},
     }
     local index=1
     local function scheduleNext()

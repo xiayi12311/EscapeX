@@ -57,7 +57,6 @@
 --Edit Below--
 local Footsteps = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTFootsteps')
 local TheHeadTeacher = {}
-local destroyEnemyArrow
 
 -- function TheHeadTeacher:ReceiveBeginPlay()
 --     TheHeadTeacher.SuperClass.ReceiveBeginPlay(self)
@@ -125,12 +124,12 @@ local destroyEnemyArrow
 ---@param FDamageEvent DamageEvent 伤害事件
 ---@param DamageTypeID int32 伤害类型
 function TheHeadTeacher:BPDie(KillingDamage, EventInstigator, DamageCauser, DamageEvent, DamageTypeID)
+    if not KismetSystemLibrary.IsDedicatedServer(self) then self.EnemyArrow:StopArrow() end
     if self:HasAuthority() then
         -- 只有服务端才可以掉落
         self.UGCPresetCommonDropItemComponent:StartDrop(self, EventInstigator, {})
     else
         Footsteps.End(self)
-        destroyEnemyArrow(self)
     end
 end
 
@@ -177,44 +176,26 @@ local H = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
 local C = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCapture")
 local Speech = UGCGameSystem.UGCRequire("Script.Gameplay.CharacterSpeech.CharacterSpeech")
 local Presentation = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CapturePresentation")
-local ArrowConfig = UGCGameSystem.UGCRequire("Script.UI.EnemyArrow.HTArrowConfig")
-
-destroyEnemyArrow = function(owner)
-    owner.EnemyArrowGeneration = (owner.EnemyArrowGeneration or 0) + 1
-    owner.EnemyArrowCreatePending = false
-    local widget = owner.EnemyArrowWidget
-    owner.EnemyArrowWidget = nil
-    if widget and KismetSystemLibrary.IsValid(widget) then
-        widget:RemoveFromParent()
-        UGCWidgetUtility.DestroyWidget(widget)
-    end
+-- 校验来自引擎或复制字段的数值。
+local function finite(value)
+    return type(value) == "number"
+        and value == value
+        and math.abs(value) < math.huge
 end
 
-local function createEnemyArrow(owner)
-    if owner.EnemyArrowWidget or owner.EnemyArrowCreatePending then
-        return
+-- 从服务端复制的 key:progress 列表中读取本玩家的侦测和锁定状态。
+local function readArrowDetection(owner, player)
+    local state = owner.HTCaptureState
+    local playerKey = UGCGameSystem.GetPlayerKeyByPlayerPawn(player)
+    if not state or not finite(playerKey) or playerKey < 0 then return false, false, 0 end
+    if tonumber(state.VisionLockedKey) == playerKey then return false, true, 1 end
+    for key, value in string.gmatch(state.VisionProgress or '', '([^:,]+):([^,]+)') do
+        if tonumber(key) == playerKey then
+            local progress = tonumber(value)
+            if finite(progress) then return true, false, math.max(0, math.min(1, progress)) end
+        end
     end
-
-    local generation = (owner.EnemyArrowGeneration or 0) + 1
-    owner.EnemyArrowGeneration = generation
-    owner.EnemyArrowCreatePending = true
-    UGCWidgetUtility.CreateWidgetAsync(ArrowConfig.ClassPath, function(widget)
-        if not KismetSystemLibrary.IsValid(owner)
-            or owner.EnemyArrowGeneration ~= generation
-            or owner.EnemyArrowWidget then
-            if widget and KismetSystemLibrary.IsValid(widget) then
-                UGCWidgetUtility.DestroyWidget(widget)
-            end
-            return
-        end
-        owner.EnemyArrowCreatePending = false
-        if not widget or not KismetSystemLibrary.IsValid(widget) then
-            return
-        end
-        owner.EnemyArrowWidget = widget
-        widget:SetTargetActor(owner)
-        widget:AddToViewport(20)
-    end)
+    return false, false, 0
 end
 
 -- Synced so the carried player's own client can attach its pawn locally; a
@@ -228,6 +209,9 @@ TheHeadTeacher.CharacterSpeechState = {RowId='', Serial=0, StartedAt=0, ExpiresA
 -- 初始化可视组件，并处理客户端加入时已有的抓捕和对白状态。
 function TheHeadTeacher:ReceiveBeginPlay()
     TheHeadTeacher.SuperClass.ReceiveBeginPlay(self)
+    if not KismetSystemLibrary.IsDedicatedServer(self) then
+        self.EnemyArrow:SetDetectionProvider(readArrowDetection)
+    end
     H.setupCone(self)
     -- Both ends: a client-side copy that still blocks players would push the carried
     -- player around and would let a player body-block the monster in local prediction.
@@ -242,7 +226,6 @@ function TheHeadTeacher:ReceiveBeginPlay()
     if not self:HasAuthority() then
         Speech.Receive(self)
         Footsteps.Begin(self)
-        createEnemyArrow(self)
     end
 end
 
@@ -290,7 +273,6 @@ function TheHeadTeacher:ReceiveEndPlay(Reason)
         C.cancel(self, 'MONSTER_DESTROYED')
     else
         Speech.End(self)
-        destroyEnemyArrow(self)
         Footsteps.End(self)
         Presentation.End(self)
     end
