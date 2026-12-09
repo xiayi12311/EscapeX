@@ -117,9 +117,10 @@ end
 local function updateStageHint(view, stage, now)
     local hint = (stage.Hint or ''):gsub('&','&amp;'):gsub('<','&lt;'):gsub('>','&gt;')
     local countdown = view.stageCountdown
-    if countdown and now < countdown.Deadline then
+    if not stage.TitleOnly and countdown and now < countdown.Deadline then
         hint = string.format('<CountdownNumber>%d</>%s', math.ceil(countdown.Deadline-now), countdown.Suffix)
     end
+    if stage.TitleOnly then hint = '' end
     if hint == view.lastStageHint then return end
     view.lastStageHint = hint
     view.controls.ProgressHint:SetText(hint)
@@ -142,7 +143,10 @@ local function updateStage(view, now)
     if not stage then return end
     w.Title:SetText(stage.Title)
     w.CountText:SetText(stage.CountText or '')
-    local value=stage.Percent
+    local countVisibility=stage.TitleOnly and ESlateVisibility.Collapsed or ESlateVisibility.HitTestInvisible
+    w.CountText_Wrapper:SetVisibility(countVisibility)
+    if valid(w.HeaderDivider) then w.HeaderDivider:SetVisibility(countVisibility) end
+    local value=not stage.TitleOnly and stage.Percent or nil
     w.StageProgress:SetVisibility(value~=nil and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
     if value~=nil then
         w.StageProgress:SetPercent(math.max(0,math.min(1,value)))
@@ -229,7 +233,7 @@ function HUD.Begin(pc)
         view.widget=widget
         widget:AddToViewport(Config.Layer)
         local w={}
-        for _, name in ipairs({'PanelLayout','Title','CountText','ProgressHint','StageProgress',
+        for _, name in ipairs({'PanelLayout','Title','CountText','CountText_Wrapper','ProgressHint','StageProgress',
             'CompletionPanel','CompletionTitle','CompletionBody','TextNotice','TextNoticeLabel','ItemNotices','ItemSpacing'}) do
             w[name]=widget:GetWidgetFromName(name)
             if not valid(w[name]) then
@@ -238,6 +242,8 @@ function HUD.Begin(pc)
                 return
             end
         end
+        -- 部分 HUD 皮肤移除了计数分隔线，保留该装饰的皮肤才需要控制它的显隐。
+        w.HeaderDivider=widget:GetWidgetFromName('HeaderDivider')
         view.controls=w
         local fill=w.StageProgress.FillColorAndOpacity
         view.defaultFill={R=fill.R,G=fill.G,B=fill.B,A=fill.A}

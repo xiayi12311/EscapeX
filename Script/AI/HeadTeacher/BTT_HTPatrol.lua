@@ -49,6 +49,7 @@ function T:ReceiveExecuteAI(_,p)
     H.traceEvent(string.format("patrol_enter lock=%s %s", tostring(H.valid(H.target(p))), H.snapshot(p,H.target(p))))
     -- A tree restart must not replace a lock left by an interrupted chase.
     if H.valid(H.target(p)) then
+        p.HTClass2GymInitialChase=nil
         p.HTDetectionEnabled=false
         self:FinishExecute(true)
         return
@@ -61,6 +62,15 @@ end
 -- 推进巡逻和发现计时，在成功启动发现动作时发出对白。
 function T:ReceiveTickAI(_,p,dt)
     H.progress(p,dt)
+    if p.HTClass2GymInitialChase then
+        p.HTClass2GymInitialChase=nil
+        -- 新刷出的班主任可能已进入巡逻任务，服务端锁定后直接进入现有 Chase 分支。
+        if H.alive(H.target(p)) then
+            clearDetectionSkill(self,p)
+            self:FinishExecute(true)
+            return
+        end
+    end
     if self.DetectionPending then
         H.stop(p)
         if not H.alive(H.target(p)) then

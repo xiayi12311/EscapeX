@@ -4,19 +4,29 @@ UGCGameSystem.UGCRequire('Script.Common.ue_enum_custom')
 local DeskOutcomeConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local InventoryPickup = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryPickup')
 local GymStage = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymStage')
+local Class2Gym = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local UGCGameState = {
     ClassAirWallsRemoved = false,
     ClassroomSearchProgress = {Active=false,Count=0},
     GymExplorationState = GymStage.State.Idle,
+    Class2GymProgress = {Phase='Idle'},
 }
 
 function UGCGameState:GetReplicatedProperties()
-    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState'
+    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState', 'Class2GymProgress'
 end
 
 -- 状态复制时同步本地玩家的体育馆阶段和已加载的世界终点标记。
 function UGCGameState:OnRep_GymExplorationState()
     GymStage.Refresh(self)
+    self:OnRep_Class2GymProgress()
+end
+
+-- 将全队过场时间轴与追逐提示交给本地控制器，专用服务器无需创建 HUD。
+function UGCGameState:OnRep_Class2GymProgress()
+    if not KismetSystemLibrary.IsDedicatedServer(self) then
+        Class2Gym.RefreshLocal(UGCGameSystem.GetLocalPlayerController(),self)
+    end
 end
 
 function UGCGameState:OnRep_ClassAirWallsRemoved()

@@ -1,5 +1,7 @@
--- 学校普通班主任入口。服务端管理发现和抓捕，客户端更新箭头、脚步和头顶气泡。
 ---@class TheHeadTeacher_C:BP_UGC_GenericMobPawn_Base_C
+---@field SpeechBubble UWidgetComponent
+---@field Widget UWidgetComponent
+---@field BP_PCWidgetCreateMgr BP_PCWidgetCreateMgr_C
 ---@field Hair UStaticMeshComponent
 ---@field Face UStaticMeshComponent
 ---@field Neck UStaticMeshComponent
@@ -48,7 +50,6 @@
 ---@field HTFootstepSound UAkAudioEvent
 ---@field HTFootstepWalkDistance float
 ---@field HTFootstepRunDistance float
----@field SpeechBubble UWidgetComponent
 ---@field SpeechProfile FString
 ---@field SpeechSocket FName
 ---@field SpeechViewDistance float

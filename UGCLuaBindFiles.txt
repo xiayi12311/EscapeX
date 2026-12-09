@@ -42,6 +42,7 @@ Script/Blueprint/Prefabs/Skills/ZS_BoardClaw.lua
 Script/Blueprint/Prefabs/Skills/ZS_PoliceWindowVault.lua
 Script/Blueprint/Prefabs/Skills/ZS_WindowVault.lua
 Script/Blueprint/Prefabs/Triggers/BP_AirWall.lua
+Script/Blueprint/Prefabs/Triggers/BP_Class2GymTrigger.lua
 Script/Blueprint/Prefabs/Triggers/BP_DeskCountTeacherSpawner.lua
 Script/Blueprint/Prefabs/Triggers/BP_GymStageTrigger.lua
 Script/Blueprint/Prefabs/Triggers/BP_RedLightCheckpoint.lua
@@ -79,6 +80,7 @@ Script/Gameplay/Desk/DeskSearchManager.lua
 Script/Gameplay/Desk/DeskSearchService.lua
 Script/Gameplay/Desk/DeskTeacherSpawner.lua
 Script/Gameplay/FirstPerson.lua
+Script/Gameplay/Gym/Class2Gym.lua
 Script/Gameplay/Gym/GymStage.lua
 Script/Gameplay/Interaction/DeskClock.lua
 Script/Gameplay/Interaction/DeskFocusPresentation.lua

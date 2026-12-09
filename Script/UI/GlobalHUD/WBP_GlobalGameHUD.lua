@@ -1,11 +1,10 @@
 ---@class WBP_GlobalGameHUD_C:UUserWidget
 ---@field CompletionBackground UImage
 ---@field CompletionDivider UImage
----@field HeaderDivider UImage
 ---@field PanelBackground UImage
+---@field ProgressHint URichTextBlock
 ---@field StageProgress UProgressBar
 ---@field TextNoticeBackground UImage
----@field TextNoticePlate UImage
 --Edit Below--
 local WBP_GlobalGameHUD = { bInitDoOnce = false } 
 

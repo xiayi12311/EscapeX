@@ -5,6 +5,7 @@ local TestRevive = UGCGameSystem.UGCRequire("Script.Common.TestAutoRevive")
 local DeskSearch = UGCGameSystem.UGCRequire("Script.Gameplay.Desk.DeskSearchService")
 local PushPull = UGCGameSystem.UGCRequire("Script.Gameplay.PushPull.PushPullService")
 local Capture = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CaptureService")
+local Class2Gym = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local FirstPerson = UGCGameSystem.UGCRequire("Script.Gameplay.FirstPerson")
 
 local function defenseService(gameMode)
@@ -50,6 +51,7 @@ end
 
 function UGCGameMode:ReceiveEndPlay(Reason)
     self:ShutdownZombieDefense()
+    Class2Gym.Shutdown(self)
     PushPull.Shutdown(self)
     FirstPerson.Shutdown()
     Capture.Shutdown(self)
@@ -113,9 +115,10 @@ function UGCGameMode:UGC_PlayerKilledEvent(Killer, VictimPlayer, VictimPawn, Dam
     -- The base event is server-only; the guard keeps a stray client-side dispatch from
     -- tripping the roster's server assert. Marking the roster must happen before the
     -- test revive schedules anything, or the death would slip past the encounter policy.
+    local victimKey
     if self:HasAuthority() then
         local Driver = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver')
-        local victimKey = TestRevive.playerKey(VictimPlayer,VictimPawn)
+        victimKey = TestRevive.playerKey(VictimPlayer,VictimPawn)
         Driver.OnKilled(self,victimKey)
         -- A dead installer must not finish a board on the next tick from wherever
         -- the corpse ends up; releasing here is the authoritative interruption.
@@ -124,6 +127,10 @@ function UGCGameMode:UGC_PlayerKilledEvent(Killer, VictimPlayer, VictimPawn, Dam
     end
     -- Record the death position before the capture cleanup can move the pawn.
     TestRevive.onKilled(self, Killer, VictimPlayer, VictimPawn, DamageType)
+    if victimKey and victimKey>=0 and not UGCTimerUtility.IsLuaTimerExistByName(TestRevive.timerName(victimKey)) then
+        -- 已安排原地复活的玩家仍需通过终点，只有实际淘汰才能从追逐名单移除。
+        Class2Gym.SetEliminated(self,victimKey,true)
+    end
     -- An eliminated player must not keep holding a prison post or block their carrier.
     Capture.CancelVictim(self, VictimPlayer, VictimPawn, 'PLAYER_DEAD')
     PushPull.CancelVictim(self, VictimPlayer, VictimPawn, 'PLAYER_DEAD')
@@ -133,6 +140,7 @@ end
 function UGCGameMode:UGC_PlayerRespawnEvent(RespawnedController)
     local key = TestRevive.playerKey(RespawnedController,nil)
     if self:HasAuthority() then
+        Class2Gym.SetEliminated(self,key,false)
         local Team=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTeamPolicy')
         Team.OnRespawn(self,key)
     end
