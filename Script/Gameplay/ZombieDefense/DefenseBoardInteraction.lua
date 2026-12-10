@@ -2,6 +2,7 @@
 -- encounter it belongs to; the client never supplies an encounter id, a player
 -- key, or a board count. Every refusal is a named code so the focus layer can
 -- show the player something specific instead of a silent no-op.
+local Catalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 local World = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWorldPoints')
 local M = {}
 M.Config = {Label = '安装木板', BusyLabel = '安装中', FullLabel = '已封满',
@@ -10,7 +11,7 @@ local Message = {
     NO_WINDOWS_IN_ENCOUNTER = '本防守没有可封的窗户',
     UNKNOWN_WINDOW = '未找到该窗户',
     WINDOW_FULL = '这个窗户已经封满',
-    INSUFFICIENT_FUNDS = '余额不足',
+    INSUFFICIENT_FUNDS = '金币不足',
     FUNDS_BUSY = '交易处理中，请稍后再试',
     FUNDS_UNAVAILABLE = '当前余额不可使用',
     WINDOW_BUSY = '队友正在封这个窗户',
@@ -66,7 +67,7 @@ local function installRequest(controller, point, action)
     if not svc then return false, serviceError end
     local key = UGCGameSystem.GetPlayerKeyByPlayerController(controller)
     if type(key) ~= 'number' or key < 0 then return false, 'INVALID_BOARD_REQUEST' end
-    return svc[action](svc, point.EncounterId, point.PointId, key, point)
+    return svc[action](svc, Catalog.EncounterFor(point), KismetSystemLibrary.GetPathName(point), key, point)
 end
 
 function M.RequestInstall(controller, point)
@@ -100,7 +101,7 @@ end
 
 function M.Status(gm, point)
     if not (valid(gm) and gm.ZombieDefenseService and valid(point)) then return nil end
-    return gm.ZombieDefenseService:Board(point.EncounterId, point.PointId)
+    return gm.ZombieDefenseService:Board(Catalog.EncounterFor(point), KismetSystemLibrary.GetPathName(point))
 end
 
 return M

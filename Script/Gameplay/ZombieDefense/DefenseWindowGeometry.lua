@@ -14,7 +14,7 @@ local function extent(x, y, z)
 end
 
 function Geometry.Build(window)
-    local issue = 'INVALID_WINDOW_LAYOUT: ' .. window.PointId
+    local issue = 'INVALID_WINDOW_LAYOUT: ' .. KismetSystemLibrary.GetPathName(window)
     for _, field in ipairs(positiveFields) do
         if not finite(window[field]) or window[field] <= 0 then return nil, issue .. ' ' .. field end
     end

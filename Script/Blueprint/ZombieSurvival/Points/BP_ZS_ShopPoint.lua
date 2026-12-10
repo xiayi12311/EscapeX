@@ -19,8 +19,6 @@
 ---@field InteractionPoint USceneComponent
 ---@field ShopDirection UArrowComponent
 ---@field DefaultSceneRoot USceneComponent
----@field EncounterId FString
----@field PointId FString
 ---@field ShopConfigId FString
 ---@field Enabled bool
 --Edit Below--

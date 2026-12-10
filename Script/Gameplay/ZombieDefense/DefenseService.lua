@@ -113,7 +113,7 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     if not valid then return false, reason end
     local start = self.Registry:GetPoints(encounterId, 'Start')[1]
     if encounterOwners[start] then return false, 'ENCOUNTER_ALREADY_OWNED' end
-    local mode = self.Catalog.Modes[start.ModeConfigId]
+    local mode = self.Catalog.Mode
     if not mode then return false, 'MODE_CONFIG_REMOVED' end
     if mode.Load then
         local config, reason = mode.Load()
@@ -149,9 +149,10 @@ function Service:Start(encounterId, instanceId, playerCount, now)
         targeting, targetError = Engine.PrepareTargeting(windows, targetConfig, self.Catalog.WindowQueue)
         if not targeting then return false, targetError end
         for _, window in ipairs(windows) do
-            if not vaults[window.PointId] then return false, 'MISSING_WINDOW_VAULT: ' .. window.PointId end
-            if targeting.WindowStopRadius > vaults[window.PointId].StartRadius then
-                return false, 'WINDOW_STOP_OUTSIDE_VAULT_RADIUS: ' .. window.PointId
+            local pointId = KismetSystemLibrary.GetPathName(window)
+            if not vaults[pointId] then return false, 'MISSING_WINDOW_VAULT: ' .. pointId end
+            if targeting.WindowStopRadius > vaults[pointId].StartRadius then
+                return false, 'WINDOW_STOP_OUTSIDE_VAULT_RADIUS: ' .. pointId
             end
         end
     end
@@ -178,7 +179,7 @@ function Service:_barricade(encounterId)
     local Barricade = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseBarricade')
     local entries = {}
     for _, actor in ipairs(windows) do
-        entries[#entries + 1] = {PointId = actor.PointId, Actor = actor, Config = {
+        entries[#entries + 1] = {PointId = KismetSystemLibrary.GetPathName(actor), Actor = actor, Config = {
             BoardsPerWindow = actor.BoardsPerWindow, BoardDurability = actor.BoardDurability,
             PreinstalledBoards = actor.PreinstalledBoards,
             InstallSeconds = actor.InstallSeconds, InstallRange = actor.InstallRange, ClimbCapacity = 1,

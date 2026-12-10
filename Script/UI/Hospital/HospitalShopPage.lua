@@ -169,12 +169,12 @@ function WBP_HospitalShop:RefreshRandomControls()
         local Remaining = limited and math.max(0, Random.RefreshLimit - Random.RefreshUsed) or math.huge
         local Times = limited and string.format("刷新余 %d/%d", Remaining, Random.RefreshLimit) or "刷新不限次"
         self:GetWidgetFromName("Text_RandomSchedule"):SetText(string.format("第 %d 夜 · %s", Random.Day, Times))
-        Label = Snapshot.InfiniteFunds and "刷新 · GM 免费" or "刷新 · $" .. tostring(Random.RefreshCost)
+        Label = Snapshot.InfiniteFunds and "刷新 · GM 免费" or "刷新 · 金币 " .. tostring(Random.RefreshCost)
         if PC.HospitalShopPendingPurchase then Label = "处理中…"
         elseif not Snapshot.Ready then Label = Snapshot.Fault and "交易状态异常" or "商店暂不可用"
         elseif Remaining <= 0 then Label = "本波刷新已用完"
         elseif not Random.CanReplace then Label = "暂无可替换商品"
-        elseif not Snapshot.InfiniteFunds and (self.DisplayFunds == nil or self.DisplayFunds < Random.RefreshCost) then Label = "刷新 $" .. tostring(Random.RefreshCost) .. " · 资金不足"
+        elseif not Snapshot.InfiniteFunds and (self.DisplayFunds == nil or self.DisplayFunds < Random.RefreshCost) then Label = "刷新 金币 " .. tostring(Random.RefreshCost) .. " · 金币不足"
         else Enabled = true end
     else
         self:GetWidgetFromName("Text_RandomSchedule"):SetText("每波更新 · 整局限购")

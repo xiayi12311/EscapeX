@@ -24,14 +24,14 @@ end
 local function validateVaultSite(window, point, name, profile, placement, geometry)
     local dx, dy = point.X - geometry.Origin.X, point.Y - geometry.Origin.Y
     if dx*dx + dy*dy < (geometry.GateExtent.X + placement.Radius)^2 then
-        return 'WINDOW_' .. name .. '_TOO_CLOSE_TO_GATE: ' .. window.PointId
+        return 'WINDOW_' .. name .. '_TOO_CLOSE_TO_GATE: ' .. KismetSystemLibrary.GetPathName(window)
     end
     local radius = name == 'TAKEOFF' and profile.StartRadius or profile.LandingRadius
     local found, ground = UGCNavigationSystem.ProjectPointToNavigation(window, point,
         {X = radius, Y = radius, Z = profile.NavProjectionHeight})
     if not found or (ground.X-point.X)^2 + (ground.Y-point.Y)^2 > radius^2
         or math.abs(ground.Z-point.Z) > profile.NavProjectionHeight then
-        return 'WINDOW_' .. name .. '_OFF_NAVIGATION: ' .. window.PointId
+        return 'WINDOW_' .. name .. '_OFF_NAVIGATION: ' .. KismetSystemLibrary.GetPathName(window)
     end
     local tolerance = profile.FootTolerance
     local hits = {}
@@ -40,12 +40,12 @@ local function validateVaultSite(window, point, name, profile, placement, geomet
         {X = point.X, Y = point.Y, Z = point.Z-tolerance},
         {0}, false, {window}, 0, hits, true, {R=1,G=0,B=0,A=1}, {R=0,G=1,B=0,A=1}, 0)
     local floor = hits[1] and hits[1].ImpactPoint
-    if not floor then return 'WINDOW_' .. name .. '_NO_FLOOR: ' .. window.PointId end
+    if not floor then return 'WINDOW_' .. name .. '_NO_FLOOR: ' .. KismetSystemLibrary.GetPathName(window) end
     local center = {X = point.X, Y = point.Y,
         Z = math.max(point.Z, floor.Z) + placement.HalfHeight + placement.GroundClearance}
     if KismetSystemLibrary.CapsuleOverlapActors(window, center, placement.Radius, placement.HalfHeight,
         {0}, nil, {window}, {}) then
-        return 'WINDOW_' .. name .. '_BLOCKED: ' .. window.PointId
+        return 'WINDOW_' .. name .. '_BLOCKED: ' .. KismetSystemLibrary.GetPathName(window)
     end
 end
 
@@ -57,12 +57,12 @@ function Adapter.PrepareVaults(windows, placement)
         if not points then return nil, reason end
         local class = window.VaultSkillClass
         if not class or not KismetSystemLibrary.IsValid(class) then
-            return nil, 'VAULT_SKILL_UNAVAILABLE: ' .. window.PointId
+            return nil, 'VAULT_SKILL_UNAVAILABLE: ' .. KismetSystemLibrary.GetPathName(window)
         end
         local fault = validateVaultSite(window, points.Outside, 'TAKEOFF', window, placement, points)
             or validateVaultSite(window, points.Inside, 'LANDING', window, placement, points)
         if fault then return nil, fault end
-        result[window.PointId] = {
+        result[KismetSystemLibrary.GetPathName(window)] = {
             Class = class, Slot = 'Skill.Slot.Slot0', Window = window, StartRadius = window.StartRadius,
             LandingRadius = window.LandingRadius, FootTolerance = window.FootTolerance, Yaw = points.Rotation.Yaw,
         }
@@ -427,18 +427,19 @@ function Adapter.PrepareTargeting(windows, config, queueConfig)
     end
     local entries, queues = {}, {}
     for _, actor in ipairs(windows) do
-        local geometry, reason = windowGeometry(actor, actor.PointId)
+        local pointId = KismetSystemLibrary.GetPathName(actor)
+        local geometry, reason = windowGeometry(actor, pointId)
         if not geometry then return nil, reason end
         local queue
         if actor.QueueEnabled then
-            if not queueConfig then return nil, 'MISSING_WINDOW_QUEUE_CONFIG: ' .. actor.PointId end
+            if not queueConfig then return nil, 'MISSING_WINDOW_QUEUE_CONFIG: ' .. pointId end
             Queue = Queue or UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWindowQueue')
             local detail
-            queue, detail = Queue.Prepare(actor, geometry, queueConfig)
-            if not queue then return nil, 'INVALID_WINDOW_QUEUE: ' .. actor.PointId .. ' ' .. detail end
-            queues[actor.PointId] = queue
+            queue, detail = Queue.Prepare(actor, geometry, queueConfig, pointId)
+            if not queue then return nil, 'INVALID_WINDOW_QUEUE: ' .. pointId .. ' ' .. detail end
+            queues[pointId] = queue
         end
-        entries[#entries + 1] = {PointId = actor.PointId, Window = geometry, Actor = actor, Queue = queue}
+        entries[#entries + 1] = {PointId = pointId, Window = geometry, Actor = actor, Queue = queue}
     end
     return {PathLength = navigation.GetPathLength, Windows = entries, RepathSeconds = config.RepathSeconds,
         WindowStopRadius = config.WindowStopRadius, Queues = queues}
@@ -574,7 +575,7 @@ end
 -- 命中帧按实际板槽的碰撞盒重新测距和检查遮挡。
 function Adapter.HasBoardImpactContact(enemy, window, board, range)
     if not KismetSystemLibrary.IsValid(enemy) or not UGCGenericCharacterSystem.IsAlive(enemy) then return false end
-    local geometry = windowGeometry(window, window.PointId)
+    local geometry = windowGeometry(window, KismetSystemLibrary.GetPathName(window))
     local at = enemy:K2_GetActorLocation()
     if not geometry or not geometry.Exterior(at) then return false end
     local box = board.BoardCollision

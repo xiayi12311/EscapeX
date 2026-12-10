@@ -70,9 +70,11 @@ function M.Request(controller, point)
     end
     local class = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(World.Classes.Start))
     if not class or not UE.IsA(point, class) then return false, 'INVALID_START_POINT' end
+    local encounter = Catalog.EncounterFor(point)
+    if not encounter then return false, 'DRIVER_DISABLED' end
     local matches, found = 0, false
     for _, actor in pairs(UGCActorComponentUtility.GetAllActorsOfClass(controller, class)) do
-        if valid(actor) and actor.Enabled and actor.EncounterId == point.EncounterId then
+        if valid(actor) and actor.Enabled and Catalog.EncounterFor(actor) == encounter then
             matches = matches + 1; if actor == point then found = true end
         end
     end
@@ -85,7 +87,7 @@ function M.Request(controller, point)
     if not valid(gm) then return false, 'GAMEMODE_UNAVAILABLE' end
     -- Only the unique registered Start Actor may request this encounter.
     if gm.ZombieDefenseService then
-        local starts = gm.ZombieDefenseService.Registry:GetPoints(point.EncounterId, 'Start')
+        local starts = gm.ZombieDefenseService.Registry:GetPoints(encounter, 'Start')
         if not starts or #starts ~= 1 or starts[1] ~= point then return false, 'UNREGISTERED_START_POINT' end
     end
     local players = UGCGameSystem.GetAllPlayerController(false)
@@ -97,7 +99,7 @@ function M.Request(controller, point)
     serial = serial + 1
     local Driver = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver')
     local ok, reason = Driver.Start(gm, point,
-        point.EncounterId .. ':interaction:' .. serial, count)
+        encounter .. ':interaction:' .. serial, count)
     if not ok then return false, reason end
     point.DefenseStarted = true
     return true
@@ -130,7 +132,7 @@ function M.RequestReward(controller, point, runId)
     end
     local gm = UGCGameSystem.GetGameMode()
     local service = valid(gm) and gm.ZombieDefenseService
-    local run = service and not service.Closed and service.Runs[point.EncounterId]
+    local run = service and not service.Closed and service.Runs[Catalog.EncounterFor(point)]
     if not run or run.StartPoint ~= point or run.Session.InstanceId ~= runId or run.Session.State == 'Failed' then
         return false, 'REWARD_UNAVAILABLE'
     end

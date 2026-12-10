@@ -64,7 +64,8 @@ local function updateDefenseStage(c)
         if active then
             local data=point.DefenseHUDState
             if data and data.Phase then
-                local id=tostring(point.EncounterId)
+                -- 客户端按复制到本地的装置区分提示，地图场次查询仅在服务器生效。
+                local id=KismetSystemLibrary.GetPathName(point)
                 local finished=data.Phase=='Succeeded' or data.Phase=='Failed'
                 if not finished and (not stage or id<stageId) then
                     stage,stageId=data,id

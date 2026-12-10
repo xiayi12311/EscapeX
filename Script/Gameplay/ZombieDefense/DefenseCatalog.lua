@@ -1,8 +1,10 @@
--- Prototype content IDs used by placed point Actors; no automatic startup.
+-- 集中配置防守地图、点位玩法和个人金币初值。
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseConfig')
 local targeting = {RepathSeconds = 0.6, WindowStopRadius = 5}
-return {
-    Modes = {Prototype = Config},
+local Catalog = {
+    Mode = Config,
+    EncountersByMap = {ZombieTestMap = 'ZombieTest', UGCmap = 'DefenseMainTest'},
+    StartingGold = 500,
     -- 板材物品仍用于掉落。补板价格由服务端和交互按钮共用。
     BoardItemId = 8310006,
     BoardInstallPrice = 15,
@@ -16,7 +18,6 @@ return {
             ClassPath = 'Asset/Blueprint/Prefabs/Monsters/TheHeadTeacherMutated.TheHeadTeacherMutated_C',
         },
     },
-    SpawnGroups = {Default = {}},
     Enemies = {NormalZombie = {
         ClassPath = 'Asset/Blueprint/Prefabs/Monsters/NormalZombie.NormalZombie_C',
         DeathEvent = 'NormalZombie.BPDie',
@@ -55,7 +56,14 @@ return {
     },
     Targeting = {ZombieTest = targeting, DefenseMainTest = targeting},
     Shops = {
-        Prototype = {Range = 350, StartingFunds = 500},
-        SpawnShop = {Range = 350, StartingFunds = 500, StandaloneLevel = 'UGCmap'},
+        Prototype = {Range = 350},
+        SpawnShop = {Range = 350, StandaloneLevel = 'UGCmap'},
     },
 }
+
+-- 按点位实际所在地图取得场次，未配置的地图无法启动防守。
+function Catalog.EncounterFor(actor)
+    return Catalog.EncountersByMap[UGCGameSystem.GetCurrentLevel(actor, true)]
+end
+
+return Catalog

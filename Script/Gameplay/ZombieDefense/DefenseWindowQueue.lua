@@ -8,7 +8,7 @@ local function positive(value)
     return type(value) == 'number' and value > 0 and value < math.huge
 end
 
-function M.Prepare(actor, geometry, config)
+function M.Prepare(actor, geometry, config, pointId)
     local start = geometry.Outside
     local landing = actor.InsideLanding:K2_GetComponentLocation()
     local dx, dy = start.X-landing.X, start.Y-landing.Y
@@ -31,7 +31,7 @@ function M.Prepare(actor, geometry, config)
     local retreat = project(config.RetreatOffset)
     if not retreat then return nil, 'RETREAT_OFF_NAVIGATION' end
     if distance(start,retreat) < config.Clearance^2 then return nil, 'RETREAT_TOO_CLOSE' end
-    local queue = {Id=actor.PointId, Actor=actor, Geometry=geometry, Start=start, Landing=landing,
+    local queue = {Id=pointId, Actor=actor, Geometry=geometry, Start=start, Landing=landing,
         Retreat=retreat, Config=config, Slots={}, Ticket=0}
     for index, offset in ipairs(config.WaitOffsets) do
         local goal = project(offset)

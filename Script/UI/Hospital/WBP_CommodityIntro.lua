@@ -40,9 +40,9 @@ function WBP_CommodityIntro:InitUI(Data, State, OwnerShop)
     self:GetWidgetFromName("Img_PreviewBackground"):SetColorAndOpacity(State.PreviewColor or { R = 0.16, G = 0.12, B = 0.24, A = 1 })
 
     local Price = tonumber(Data.Price)
-    self:GetWidgetFromName("Text_Price"):SetText(Price and ("$" .. tostring(Price)) or "$ --")
+    self:GetWidgetFromName("Text_Price"):SetText(Price and ("金币 " .. tostring(Price)) or "金币 --")
     local Special = Data.IsSpecialOffer and tonumber(Data.OriginalPrice) and Data.OriginalPrice > (Price or 0)
-    self:GetWidgetFromName("Text_OriginalPrice"):SetText("原价 $" .. tostring(Data.OriginalPrice or 0))
+    self:GetWidgetFromName("Text_OriginalPrice"):SetText("原价 金币 " .. tostring(Data.OriginalPrice or 0))
     self:GetWidgetFromName("Text_OriginalPrice"):SetVisibility(Special and ESlateVisibility.HitTestInvisible or ESlateVisibility.Hidden)
     self:GetWidgetFromName("Img_PriceStrike"):SetVisibility(Special and ESlateVisibility.HitTestInvisible or ESlateVisibility.Hidden)
     self:RefreshPurchaseState(State)
@@ -54,7 +54,7 @@ function WBP_CommodityIntro:RefreshPurchaseState(State)
     local Data = self.CommodityData or {}
     local Price = tonumber(Data.Price)
     local Funds = tonumber(State.Funds)
-    self:GetWidgetFromName("Text_Balance"):SetText(State.InfiniteFunds and "无限" or (Funds and Price and Funds >= Price and ("$" .. tostring(Funds - Price)) or "$ --"))
+    self:GetWidgetFromName("Text_Balance"):SetText(State.InfiniteFunds and "无限" or (Funds and Price and Funds >= Price and ("金币 " .. tostring(Funds - Price)) or "金币 --"))
     local Remaining = tonumber(State.RemainingPurchases)
     local Limit = tonumber(Data.PurchaseLimit)
     local LimitText = Limit and Limit > 0 and ("整局限购 " .. tostring(Limit) .. " 次") or "不限购"
@@ -69,9 +69,9 @@ function WBP_CommodityIntro:RefreshPurchaseState(State)
         elseif not State.bReady then Label = State.UnavailableText or "同步中…"
         elseif not State.bConfigValid then Label = "商品配置无效"
         elseif State.InfiniteFunds then Label, Enabled = "购买 · GM 免费", true
-        elseif Funds == nil then Label = "资金同步中…"
-        elseif Price == nil or Funds < Price then Label = "资金不足"
-        else Label, Enabled = "购买 · $" .. tostring(Price), true end
+        elseif Funds == nil then Label = "金币同步中…"
+        elseif Price == nil or Funds < Price then Label = "金币不足"
+        else Label, Enabled = "购买 · 金币 " .. tostring(Price), true end
     end
     self:GetWidgetFromName("Text_BuyLabel"):SetText(Label)
     self.Btn_Buy:SetIsEnabled(Enabled)

@@ -2,13 +2,13 @@ local Registry = {}
 Registry.__index = Registry
 
 local Specs = {
-    Spawn = {Fields = {SpawnGroupId = 'SpawnGroups', EnemyConfigId = 'Enemies'},
+    Spawn = {Fields = {EnemyConfigId = 'Enemies'},
         Components = {'SpawnDirection'}},
     Window = {Fields = {},
         Components = {'OutsideApproach', 'InsideLanding', 'BoardRoot', 'InteractionPoint',
             'VaultBlocker', 'WindowInteractionQuery'}},
     Shop = {Fields = {ShopConfigId = 'Shops'}, Components = {'InteractionPoint'}},
-    Start = {Fields = {ModeConfigId = 'Modes'}, Components = {'InteractionPoint'}},
+    Start = {Fields = {}, Components = {'InteractionPoint'}},
 }
 
 local function id(value)
@@ -30,13 +30,15 @@ function Registry.Build(points, catalog, isValid)
         if not isValid(actor) then
             errors[#errors + 1] = problem('INVALID_ACTOR', nil, nil, kind)
         elseif type(actor.Enabled) ~= 'boolean' then
-            errors[#errors + 1] = problem('INVALID_ENABLED', actor.EncounterId, actor.PointId, kind)
+            errors[#errors + 1] = problem('INVALID_ENABLED', catalog.EncounterFor(actor), KismetSystemLibrary.GetPathName(actor), kind)
         elseif actor.Enabled then
-            local encounter, point = actor.EncounterId, actor.PointId
+            local encounter, point = catalog.EncounterFor(actor), KismetSystemLibrary.GetPathName(actor)
             local spec = Specs[kind]
             if not spec then
                 errors[#errors + 1] = problem('UNKNOWN_POINT_KIND', encounter, point, kind)
-            elseif not id(encounter) or not id(point) then
+            elseif not id(encounter) then
+                errors[#errors + 1] = problem('UNCONFIGURED_DEFENSE_MAP', encounter, point, kind)
+            elseif not id(point) then
                 errors[#errors + 1] = problem('INVALID_POINT_ID', encounter, point, kind)
             else
                 if not groups[encounter] then
@@ -78,7 +80,7 @@ function Registry.Build(points, catalog, isValid)
             table.sort(group[kind], function(a, b) return a.PointId < b.PointId end)
         end
     end
-    return setmetatable({Groups = groups, IsValid = isValid}, Registry), {}
+    return setmetatable({Groups = groups, IsValid = isValid, EncounterFor = catalog.EncounterFor}, Registry), {}
 end
 
 function Registry:ValidateForStart(encounterId)
@@ -89,7 +91,7 @@ function Registry:ValidateForStart(encounterId)
     for _, record in pairs(group.ById) do
         local actor = record.Actor
         if not self.IsValid(actor) or actor.Enabled ~= true
-            or actor.EncounterId ~= record.EncounterId or actor.PointId ~= record.PointId then
+            or self.EncounterFor(actor) ~= record.EncounterId then
             return false, 'POINT_CHANGED_REBUILD_REQUIRED'
         end
         for field, value in pairs(record.ConfigIds) do

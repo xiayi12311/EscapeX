@@ -1,17 +1,16 @@
 -- Automatic wave driver; server roster owns player elimination policy.
+local Catalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 local Team = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTeamPolicy')
 local M = {}
 M.Config = {
     Enabled = true,
-    EncountersByMap = {ZombieTestMap = 'ZombieTest', UGCmap = 'DefenseMainTest'},
     TickSeconds = 0.2,
 }
 local owners = setmetatable({}, {__mode='k'})
 local fail
 local function valid(o) return o and KismetSystemLibrary.IsValid(o) end
 local function enabledFor(gm, encounter)
-    local map = UGCGameSystem.GetCurrentLevel(gm, true)
-    return M.Config.Enabled and M.Config.EncountersByMap[map] == encounter
+    return M.Config.Enabled and encounter ~= nil and Catalog.EncounterFor(gm) == encounter
 end
 function M.Stop(gm)
     local runs = owners[gm]
@@ -55,16 +54,16 @@ function M.Start(gm, point, instanceId, count)
     -- The driver only runs the automatic test flow on the configured test map. Refuse
     -- instead of half-starting: capturing a roster and marking the point started here
     -- would freeze that encounter with no timer, no result, and no way to relaunch it.
-    if not enabledFor(gm, point.EncounterId) then
+    local encounter = Catalog.EncounterFor(point)
+    if not enabledFor(gm, encounter) then
         return false, 'DRIVER_DISABLED'
     end
     local keys, reason = Team.Capture(gm,count)
     if not keys then return false, reason end
-    local ok; ok, reason = gm:StartZombieDefense(point.EncounterId,instanceId,count)
+    local ok; ok, reason = gm:StartZombieDefense(encounter,instanceId,count)
     if not ok then return ok, reason end
-    Team.Attach(gm,point.EncounterId,keys)
+    Team.Attach(gm,encounter,keys)
     owners[gm] = owners[gm] or {}
-    local encounter = point.EncounterId
     local run = {Point=point}
     owners[gm][encounter] = run
     local function tick()

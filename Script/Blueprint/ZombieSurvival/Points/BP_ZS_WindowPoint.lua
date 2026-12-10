@@ -6,8 +6,6 @@
 ---@field BoardRoot USceneComponent
 ---@field OutsideApproach UArrowComponent
 ---@field DefaultSceneRoot USceneComponent
----@field EncounterId FString
----@field PointId FString
 ---@field Enabled bool
 ---@field OutsideDistance float
 ---@field OutsideFloorOffset float

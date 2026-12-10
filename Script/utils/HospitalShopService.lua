@@ -17,13 +17,13 @@ local function IsInteger(Value, Minimum)
         and Value >= Minimum and Value == math.floor(Value)
 end
 
--- 返回当前余额帐本。展示点和学校常驻商店使用同一份 GameMode 玩家记录。
-local function PlayerRecord(Owner, Key, StartingFunds)
-    Owner.ShopPlayers = Owner.ShopPlayers or {}
-    local Record = Owner.ShopPlayers[Key]
+-- 取得玩家本局唯一的金币账本。防守重启与商店切换均不会重新发放初始金币。
+local function PlayerRecord(GM, Key)
+    GM.ShopPlayers = GM.ShopPlayers or {}
+    local Record = GM.ShopPlayers[Key]
     if not Record then
-        Record = { BoughtCounts = {}, Funds = StartingFunds }
-        Owner.ShopPlayers[Key] = Record
+        Record = { BoughtCounts = {}, Funds = Catalog.StartingGold }
+        GM.ShopPlayers[Key] = Record
     end
     return Record
 end
@@ -33,7 +33,7 @@ end
 function HospitalShopService.UseSchoolFunds(GM, Key, Cost, Spend)
     assert(Valid(GM) and GM:HasAuthority() and IsInteger(Key, 0), 'INVALID_SCHOOL_FUNDS_OWNER')
     assert(IsInteger(Cost, 1), 'INVALID_SCHOOL_FUNDS_COST')
-    local Record = PlayerRecord(GM, Key, Catalog.Shops.SpawnShop.StartingFunds)
+    local Record = PlayerRecord(GM, Key)
     if Record.bBusy then return false, 'FUNDS_BUSY' end
     if Record.Fault then return false, 'FUNDS_UNAVAILABLE' end
     if Record.Funds < Cost then return false, 'INSUFFICIENT_FUNDS' end
@@ -45,7 +45,7 @@ end
 function HospitalShopService.CreditSchoolFunds(GM, Key, Amount)
     assert(Valid(GM) and GM:HasAuthority() and IsInteger(Key, 0), 'INVALID_SCHOOL_FUNDS_OWNER')
     assert(IsInteger(Amount, 1), 'INVALID_SCHOOL_FUNDS_CREDIT')
-    local Record = PlayerRecord(GM, Key, Catalog.Shops.SpawnShop.StartingFunds)
+    local Record = PlayerRecord(GM, Key)
     Record.Funds = Record.Funds + Amount
 end
 
@@ -66,16 +66,16 @@ local function EnsureRound(PC)
     local B = Pawn:K2_GetActorLocation()
     if (A.X-B.X)^2 + (A.Y-B.Y)^2 + (A.Z-B.Z)^2 > Config.Range^2 then return end
 
-    local Owner, RoundID, Wave
+    local Run, RoundID, Wave
     if Config.StandaloneLevel then
         if UGCGameSystem.GetCurrentLevel(Point, true) ~= Config.StandaloneLevel
             or UGCGameSystem.GetCurrentLevel(Pawn, true) ~= Config.StandaloneLevel then return end
-        Owner, RoundID, Wave = GM, Config.StandaloneLevel .. ":SpawnShop", 1
+        RoundID, Wave = Config.StandaloneLevel .. ":SpawnShop", 1
     else
         local Service = GM.ZombieDefenseService
         if not Service or Service.Closed then return end
-        local Encounter = Point.EncounterId
-        local Run = Service.Runs[Encounter]
+        local Encounter = Catalog.EncounterFor(Point)
+        Run = Service.Runs[Encounter]
         if not Run or not Service.Registry:ValidateForStart(Encounter) then return end
         local State = Run.Session.State
         if Run.Error or Run.Session.Error or
@@ -85,15 +85,25 @@ local function EnsureRound(PC)
             if Actor == Point then Registered = true; break end
         end
         if not Registered or not Team.CanShop(GM, Encounter, Key) then return end
-        Owner, RoundID, Wave = Run, Run.Session.InstanceId, math.max(1, Run.Session.WaveIndex)
+        RoundID, Wave = Run.Session.InstanceId, math.max(1, Run.Session.WaveIndex)
     end
 
-    local Record = PlayerRecord(Owner, Key, Config.StartingFunds)
+    local Record = PlayerRecord(GM, Key)
+    -- 防守商店的限购与特供随本轮结束而清除，金币、交易锁和请求去重始终属于玩家。
+    local Offers = Record
+    if Run then
+        Run.ShopOffers = Run.ShopOffers or {}
+        Offers = Run.ShopOffers[Key]
+        if not Offers then
+            Offers = { BoughtCounts = {} }
+            Run.ShopOffers[Key] = Offers
+        end
+    end
     PC.HospitalShopPlayerRecord = Record
     PC.HospitalShopTransactionFault = Record.Fault
-    PC.HospitalCommodityBoughtCount = Record.BoughtCounts
+    PC.HospitalCommodityBoughtCount = Offers.BoughtCounts
     PC.HospitalShopLastRequestID = math.max(PC.HospitalShopLastRequestID or 0, Record.LastRequestID or 0)
-    return { HospitalShopRoundID = RoundID, Day = Wave, Pawn = Pawn }
+    return { HospitalShopRoundID = RoundID, Day = Wave, Pawn = Pawn, Offers = Offers }
 end
 
 function HospitalShopService.Open(PC, Point)
@@ -169,7 +179,7 @@ local function ReadEffectivePool(Day)
 end
 
 local function EnsureDaily(PC, Manager)
-    local Record = PC.HospitalShopPlayerRecord
+    local Record = Manager.Offers
     -- 准备期并入第一波，开波时无需重复刷新。
     local Day = math.max(1, math.floor(Manager.Day or 0))
     local Pool, Context = ReadEffectivePool(Day)
@@ -214,7 +224,7 @@ function HospitalShopService.SendState(PC)
                 if Data then for _, Field in ipairs(SnapshotFields) do View[Field] = Data[Field] end end
                 Offers[Index] = View
             end
-            local Lock = PC.HospitalShopPlayerRecord.RandomLock
+            local Lock = Manager.Offers.RandomLock
             RandomState = { Ready = true, Day = Daily.Day, CommodityIDs = IDs, Offers = Offers,
                 BoughtCounts = CopyCounts(PC.HospitalCommodityBoughtCount), OfferVersion = Daily.OfferVersion,
                 LockedCommodityID = Lock and Lock.Data.CommodityID or 0, LockedSlot = Lock and Lock.Slot or 0,
@@ -245,7 +255,7 @@ end
 -- 扣款并发货。发货失败会撤销本次物品变动并退钱，无法撤销时锁定该余额帐本。
 local function GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
     local Cost = Pawn.EscapeXGMUnlimitedShop == true and 0 or Data.Price
-    if Record.Funds < Cost then return "资金不足" end
+    if Record.Funds < Cost then return "金币不足" end
     local Before = Delivery.Snapshot(Pawn, Plan)
     local Transaction = { CommodityID = Data.CommodityID, Price = Cost, RequestID = RequestID,
         DeliveryPlan = Delivery.Copy(Plan), Before = Before }
@@ -297,7 +307,7 @@ local function ExecutePurchase(PC, Manager, ID, RoundID, Day, OfferVersion)
     if not Unlimited and Data.MaxCommodityCount > 0 and Bought >= Data.MaxCommodityCount then return "该商品已售罄" end
     local Cost = Unlimited and 0 or Data.Price
     local Record = PC.HospitalShopPlayerRecord
-    if Record.Funds < Cost then return "资金不足" end
+    if Record.Funds < Cost then return "金币不足" end
 
     local Valid, Plan = pcall(function() return Data.DeliveryPlan or Delivery.BuildPlan(Data, Context.Packages) end)
     if not Valid then
@@ -307,8 +317,8 @@ local function ExecutePurchase(PC, Manager, ID, RoundID, Day, OfferVersion)
     local Message, Success = GivePaid(PC, Record, Manager.Pawn, Data, Plan, PC.HospitalShopLastRequestID)
     if Success then
         if not Unlimited then Counts[ID] = Bought + 1 end
-        local Lock = Record.RandomLock
-        if Lock and Lock.Data.CommodityID == ID then Record.RandomLock = nil end
+        local Lock = Manager.Offers.RandomLock
+        if Lock and Lock.Data.CommodityID == ID then Manager.Offers.RandomLock = nil end
         ugcprint(string.format("[HospitalShop] bought id=%d request=%d round=%s cost=%d count=%d",
             ID, PC.HospitalShopLastRequestID, RoundID, Cost, Counts[ID] or 0))
     end
@@ -365,20 +375,20 @@ function HospitalShopService.Refresh(PC, RequestID, RoundID, Day, OfferVersion)
         if Day ~= Daily.Day or OfferVersion ~= Daily.OfferVersion then return "特供商品已更新，请重试" end
         local Unlimited = Manager.Pawn.EscapeXGMUnlimitedShop == true
         if not Unlimited and RandomShop.RefreshLimit > 0 and Daily.RefreshUsed >= RandomShop.RefreshLimit then return "本波刷新次数已用完" end
-        local Lock = PC.HospitalShopPlayerRecord.RandomLock
+        local Lock = Manager.Offers.RandomLock
         if not RandomShop.CanReplace(Pool, Daily.IDs, Lock and Lock.Data.CommodityID) then return "暂无可替换的特供商品" end
         local Record = PC.HospitalShopPlayerRecord
         local Cost = Unlimited and 0 or RandomShop.RefreshCost
-        if Record.Funds < Cost then return "资金不足" end
-        local IDs, Offers = BuildOffers(PC.HospitalShopPlayerRecord, Pool, Daily.IDs, Context)
+        if Record.Funds < Cost then return "金币不足" end
+        local IDs, Offers = BuildOffers(Manager.Offers, Pool, Daily.IDs, Context)
         if RandomShop.SameSet(IDs, Daily.IDs) then return "暂无可替换的特供商品" end
         Record.Funds = Record.Funds - Cost
         SetTransactionFault(PC, { Action = "Refresh", Price = Cost, RequestID = RequestID })
         Daily.IDs = IDs
         Daily.Offers = Offers
         if not Unlimited then Daily.RefreshUsed = Daily.RefreshUsed + 1 end
-        PC.HospitalShopPlayerRecord.RandomOfferSerial = PC.HospitalShopPlayerRecord.RandomOfferSerial + 1
-        Daily.OfferVersion = PC.HospitalShopPlayerRecord.RandomOfferSerial
+        Manager.Offers.RandomOfferSerial = Manager.Offers.RandomOfferSerial + 1
+        Daily.OfferVersion = Manager.Offers.RandomOfferSerial
         SetTransactionFault(PC, nil)
         ugcprint(string.format("[HospitalShop] refresh day=%d used=%d cost=%d", Daily.Day, Daily.RefreshUsed, Cost))
         return "特供商品已刷新"
@@ -393,7 +403,7 @@ function HospitalShopService.Lock(PC, ID, RequestID, RoundID, Day, OfferVersion)
         if not IsInteger(ID, 1) then return "商品编号无效" end
         local Daily = EnsureDaily(PC, Manager)
         if Day ~= Daily.Day or OfferVersion ~= Daily.OfferVersion then return "特供商品已更新，请重试" end
-        local Record, Slot = PC.HospitalShopPlayerRecord
+        local Record, Slot = Manager.Offers
         for Index, Value in ipairs(Daily.IDs) do if Value == ID then Slot = Index end end
         if not Slot then return "该商品不在当前特供中" end
         if Record.RandomLock and Record.RandomLock.Data.CommodityID == ID then
@@ -430,7 +440,7 @@ function HospitalShopService.BuyDisplay(PC, Point, RequestID)
     end
     local Remaining = Point.RemainingSales
     if Remaining ~= -1 and not IsInteger(Remaining, 1) then Reply("已售罄"); return end
-    local Record = PlayerRecord(GM, Key, Catalog.Shops.SpawnShop.StartingFunds)
+    local Record = PlayerRecord(GM, Key)
     if Point.DisplaySaleBusy or Record.bBusy then Reply("交易处理中"); return end
     if Record.Fault then Reply("发货状态异常，请检查服务器日志"); return end
 

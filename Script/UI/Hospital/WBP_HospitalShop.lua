@@ -62,7 +62,7 @@ function Shop:SetShopTab(bRandom)
 end
 
 function Shop:OnFundsChanged(Funds)
-    self:GetWidgetFromName("Text_Funds"):SetText(Funds ~= nil and ("$" .. tostring(Funds)) or "$ --")
+    self:GetWidgetFromName("Text_Funds"):SetText(Funds ~= nil and ("金币 " .. tostring(Funds)) or "金币 --")
 end
 
 function Shop:OnPermanentClicked()

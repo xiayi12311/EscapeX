@@ -6,9 +6,6 @@
 ---@field InteractionPoint USceneComponent
 ---@field StartDirection UArrowComponent
 ---@field DefaultSceneRoot USceneComponent
----@field EncounterId FString
----@field PointId FString
----@field ModeConfigId FString
 ---@field Enabled bool
 --Edit Below--
 -- 守点启动点同步运行状态和 HUD 展示快照。
