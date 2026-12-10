@@ -58,7 +58,7 @@ local function nearbyShop(c, pawn)
     return best
 end
 
--- 两个购买入口共用请求序号。价格、余额和发货由服务器重新读取。
+-- 展示购买只从右侧按钮发送。价格、余额和发货由服务器重新读取。
 local function buyDisplay(c)
     local point = c.target
     local pawn = UGCGameSystem.GetLocalPlayerPawn()
@@ -74,7 +74,7 @@ end
 -- 延迟创建面板，在同一局中复用控件，异步完成后以最新准星目标为准。
 local function updateDisplay(c, pawn)
     if not c.displayRow then
-        if valid(c.displayWidget) then c.displayWidget:SetVisibility(ESlateVisibility.Collapsed) end
+        if valid(c.displayWidget) then c.displayWidget:SetDisplayActive(false) end
         return
     end
     if not c.displayWidget then
@@ -106,7 +106,7 @@ local function updateDisplay(c, pawn)
         widget.LastRemaining, widget.LastPrice, widget.LastBusy, widget.LastMessage = remaining,price,busy,c.displayMessage
         widget:SetPurchaseState(remaining,price,busy,c.displayMessage)
     end
-    widget:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+    widget:SetDisplayActive(true)
     widget:UpdateCommodityNameLayout()
 end
 
@@ -125,7 +125,7 @@ function M.Update()
     if not c or not valid(c.widget) then return end
     if ShopView.IsOpen() then
         c.widget:SetVisibility(ESlateVisibility.Collapsed)
-        if valid(c.displayWidget) then c.displayWidget:SetVisibility(ESlateVisibility.Collapsed) end
+        if valid(c.displayWidget) then c.displayWidget:SetDisplayActive(false) end
         return
     end
     local pawn = UGCGameSystem.GetLocalPlayerPawn()
@@ -137,17 +137,17 @@ function M.Update()
     c.shop, c.display = shop, display
     if point ~= c.target then
         c.error, c.displayMessage = nil, nil
-        c.displayRow = display and Stock.Context().DisplayByID[point.CommodityID] or nil
+        c.displayRow = display and Stock.DisplayRow(point.CommodityID) or nil
         clear(c); c.target = point
         if valid(point) then UGCGameSystem.DrawOutline(point,true,UI.OutlineThickness,UI.OutlineColor) end
         c.widget:ResetWorldAnchor()
     end
     updateDisplay(c, pawn)
-    local show = valid(point) and (not display or c.displayRow ~= nil)
+    local show = valid(point) and not display
     c.widget:SetButtonVisible(show)
     local projected = false
     if show then
-        local label = display and '购买' or shop and (c.error or '商店') or point.DefenseStarted and Start.Config.StartedLabel
+        local label = shop and (c.error or '商店') or point.DefenseStarted and Start.Config.StartedLabel
             or (c.pending and Start.Config.PendingLabel or (c.error and ('启动失败: '..c.error) or Start.Config.Label))
         c.widget.WBP_Interact_Left:Configure(c.widget,label)
         projected = c.widget:SetWorldAnchor(c.pc,point.InteractionPoint:K2_GetComponentLocation())
@@ -188,8 +188,7 @@ function M.Begin(pc)
         widget:AddToViewport(20)
         widget:SetRequestHandler(function()
             local point = c.target
-            if current ~= c or ShopView.IsOpen() or not valid(point) then return end
-            if c.display then buyDisplay(c); return end
+            if current ~= c or ShopView.IsOpen() or c.display or not valid(point) then return end
             if c.shop then
                 c.error = nil
                 UnrealNetwork.CallUnrealRPC(pc,pc,'ServerOpenDefenseShop',point)

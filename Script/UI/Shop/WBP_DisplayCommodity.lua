@@ -8,20 +8,39 @@
 -- 许可沿用所属项目。购买面板只渲染当前焦点与交易状态。
 local WBP_DisplayCommodity = {}
 
--- 注册触屏按钮。键盘交互通过现有准星交互层调用同一个购买入口。
+-- 注册购买按钮，点击与交互键共用该按钮的委托。
 function WBP_DisplayCommodity:Construct()
     self:GetWidgetFromName('BuyButton').OnClicked:Add(self.OnBuyClicked, self)
 end
 
 -- 移除按钮委托和本地回调，防止重复加入视口时注册多次。
 function WBP_DisplayCommodity:Destruct()
-    self:GetWidgetFromName('BuyButton').OnClicked:Remove(self.OnBuyClicked, self)
+    local button = self:GetWidgetFromName('BuyButton')
+    button:RemoveListenAction('Interact')
+    button.OnClicked:Remove(self.OnBuyClicked, self)
+    self.DisplayActive = nil
     self.BuyHandler = nil
 end
 
--- 把点击交给当前聚焦上下文。
+-- 只在展示面板打开期间监听游戏的交互动作，避免抢占其他玩法的交互键。
+function WBP_DisplayCommodity:SetDisplayActive(active)
+    if self.DisplayActive ~= active then
+        self.DisplayActive = active
+        local button = self:GetWidgetFromName('BuyButton')
+        if active then
+            button:AddListenAction('Interact', EButtonListenActionEvent.Clicked)
+        else
+            button:RemoveListenAction('Interact')
+        end
+    end
+    self:SetVisibility(active and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
+end
+
+-- 把点击交给当前聚焦上下文。关闭时或库存不可用时忽略残留的输入事件。
 function WBP_DisplayCommodity:OnBuyClicked()
-    if self.BuyHandler then self.BuyHandler() end
+    if self.DisplayActive and self.BuyHandler and self:GetWidgetFromName('BuyButton'):GetIsEnabled() then
+        self.BuyHandler()
+    end
 end
 
 -- 显示新聚焦商品。空图标收起其插槽，标题可以占满整行。

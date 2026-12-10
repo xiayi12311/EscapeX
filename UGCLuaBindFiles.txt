@@ -130,6 +130,7 @@ Script/Gameplay/ZombieDefense/DefenseWindowQueue.lua
 Script/Gameplay/ZombieDefense/DefenseWorldPoints.lua
 Script/Gameplay/ZombieDefense/DefenseZombieAssault.lua
 Script/Gameplay/ZombieDefense/DisplayCommodity.lua
+Script/Gameplay/ZombieDefense/DisplayWeaponLoadout.lua
 Script/MIG/Blueprint/AI_PatientMonster/WBP_Interact_patient.lua
 Script/MIG/UI/Hospital/WBP_Interact.lua
 Script/Sequences/BP_ASBoxTrigger.lua

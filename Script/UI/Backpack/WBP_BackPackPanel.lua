@@ -224,7 +224,7 @@ function WBP_BackPackPanel:OnItemDataChanged()
 end
 
 ---读取真实背包物品
----规则：非武器 = 除“已装备”外的都在背包；武器 = 只有被玩家拖进背包的才显示（其余在道具栏）
+---仅显示未占快捷栏、也未附加到其他物品的实例。
 ---@return table 物品数据列表
 local WeaponsUtil = UGCGameSystem.UGCRequire('Script.utils.HospitalWeaponBar')
 local BackpackDrop = UGCGameSystem.UGCRequire('Script.UI.Backpack.BackpackDrop')
@@ -252,9 +252,9 @@ function WBP_BackPackPanel:CollectItems()
             }
 
             local WeaponKey = WeaponsUtil.Key(Define)
-            -- 显示规则：这个实例不在任何装备槽里
-            -- 槽 = 道具栏的格子：在槽里就只在道具栏显示，不在槽里才是背包物品
-            local bShow = WeaponsUtil.GetItemSlotName(PlayerController, ItemID, Define.InstanceID) == nil
+            -- 枚举背包实例时引擎也会返回武器的子配件，不能只判断快捷栏槽位。
+            local bShow = not UGCItemSystemV2.GetAttachTargetItem(DefineID)
+                and WeaponsUtil.GetItemSlotName(PlayerController, ItemID, Define.InstanceID) == nil
 
             if bShow then
                 local Count = UGCBackpackSystemV2.GetItemCountByDefineIDV2(PlayerController, DefineID)

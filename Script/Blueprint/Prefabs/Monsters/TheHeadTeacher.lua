@@ -1,7 +1,6 @@
 ---@class TheHeadTeacher_C:BP_UGC_GenericMobPawn_Base_C
 ---@field SpeechBubble UWidgetComponent
 ---@field Widget UWidgetComponent
----@field BP_PCWidgetCreateMgr BP_PCWidgetCreateMgr_C
 ---@field Hair UStaticMeshComponent
 ---@field Face UStaticMeshComponent
 ---@field Neck UStaticMeshComponent

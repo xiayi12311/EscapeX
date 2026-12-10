@@ -7,6 +7,8 @@ local BarPath = 'Asset/Blueprint/AI_PatientMonster/WBP_HospitalPropBar.WBP_Hospi
 local NativePanelPaths = {
     '/Game/BluePrints/ControlInput/SwitchWeaponSlot_Mode2.SwitchWeaponSlot_Mode2_C',
     '/Game/BluePrints/PC_Ver/UIBP/PC_Ver_LeftMenu_UIBP.PC_Ver_LeftMenu_UIBP_C',
+    -- 消耗品由项目背包使用，避免 PC 原生消耗品轮盘盖住准星。
+    '/Game/BluePrints/PC_Ver/UIBP/Expression/PCVer_ConsumeList_UIBP.PCVer_ConsumeList_UIBP_C',
     '/Game/BluePrints/ControlInput/NavigatorPanel.NavigatorPanel_C',
     '/Game/BluePrints/ControlInput/SurviveInfoPanel.SurviveInfoPanel_C',
     '/Game/BluePrints/UI/Map/NewMiniMap.NewMiniMap_C',

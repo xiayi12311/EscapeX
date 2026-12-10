@@ -568,6 +568,8 @@ function BP_UGCBackpack:CanAutoEquip(ItemDefineID)
     if ItemDefineID ~= nil then
         ItemID = tonumber(ItemDefineID.TypeSpecificID) or 0
     end
+    -- 购买整套枪械时由发货事务指定装配目标，避免影响当前手持或同型旧枪。
+    if self.DisplayLoadoutItemID == ItemID then return false end
     local PlayerController = UGCBackpackSystemV2.GetPlayerControllerByBackpackComponent(self)
     local PlayerState = UGCBackpackSystemV2.GetPlayerStateByBackpackComponent(self)
     if PlayerController == nil or PlayerState == nil then
@@ -628,6 +630,8 @@ function BP_UGCBackpack:OnAddItemV2(ItemDefineID, Count)
     -- 容量兜底：所有入口（含项目里十余处直调 AddItemV2 的旁路）都在这里注册一次。
     -- 放在最前面，弹药这类不进道具栏的物品也要兜住；延后检查见 TrimBackpackOverflow。
     self:TrimBackpackOverflow(ItemDefineID, ItemID)
+    -- 预装枪先入包，初始装填由事务写入，不能走普通新枪的默认补弹。
+    if self.DisplayLoadoutItemID == ItemID then return end
     -- 子弹这类不进道具栏的物品只留在背包
     if not self:IsPropBarEligible(ItemID) then
         return

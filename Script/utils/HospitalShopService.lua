@@ -1,5 +1,6 @@
 -- 仅由服务器控制器调用；价格、次数和发货均不信任客户端。
 local HospitalShopService = {}
+local DisplayLoadout = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DisplayWeaponLoadout")
 local Display = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DisplayCommodity")
 local RandomShop = UGCGameSystem.UGCRequire("Script.utils.HospitalShopRandom")
 local Delivery = UGCGameSystem.UGCRequire("Script.utils.HospitalShopDelivery")
@@ -233,12 +234,13 @@ local function GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
     end
     Record.Funds = Record.Funds - Cost
     SetFault(Transaction)
-    local AddedOK, Added = pcall(Delivery.Give, Pawn, Plan)
+    local Fulfillment = Plan.InitialClip ~= nil and DisplayLoadout or Delivery
+    local AddedOK, Added = pcall(Fulfillment.Give, Pawn, Plan, Transaction)
     if AddedOK then
         SetFault(nil)
-        return "购买成功：" .. tostring(Data.Name), true
+        return "购买成功：" .. tostring(Data.Name), true, Transaction
     end
-    local Restored, Error = pcall(Delivery.Rollback, Pawn, Before)
+    local Restored, Error = pcall(Fulfillment.Rollback, Pawn, Before, Transaction)
     if Restored then
         Record.Funds = Record.Funds + Cost
         SetFault(nil)
@@ -412,11 +414,10 @@ function HospitalShopService.BuyDisplay(PC, Point, RequestID)
     if Record.Fault then Reply("发货状态异常，请检查服务器日志"); return end
 
     Point.DisplaySaleBusy, Record.bBusy = true, true
-    local OK, Message, Success = pcall(function()
-        local Context = Stock.Context()
-        local Data = Context.DisplayByID[Point.CommodityID]
+    local OK, Message, Success, Transaction = pcall(function()
+        local Data = Stock.DisplayRow(Point.CommodityID)
         if not Data then return "商品不存在" end
-        local Plan = Delivery.BuildPlan(Data, Context.Packages)
+        local Plan = DisplayLoadout.BuildPlan(Data)
         return GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
     end)
     if OK and Success and Remaining > 0 then Point.RemainingSales = Remaining - 1 end
@@ -425,6 +426,13 @@ function HospitalShopService.BuyDisplay(PC, Point, RequestID)
         ugcprint("[DisplayCommodity] purchase error request=" .. tostring(RequestID) .. " error=" .. tostring(Message))
         Reply("商店操作失败，请查看日志")
         return
+    end
+    -- 持枪是成交后的动作，切换失败时仍保留已发放的套装和成交结果。
+    if Success and Transaction.WeaponInstanceID then
+        local Equipped, Error = pcall(DisplayLoadout.EquipIfUnarmed, PC, Pawn, Transaction)
+        if not Equipped then
+            ugcprint("[DisplayCommodity] auto-equip failed request=" .. tostring(RequestID) .. " error=" .. tostring(Error))
+        end
     end
     Reply(Message, Success)
     if Point.RemainingSales == 0 then Point:K2_DestroyActor() end

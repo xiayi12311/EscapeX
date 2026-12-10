@@ -58,6 +58,10 @@ function Grant:AddYXItemByItemID(InItemID, InCount, bShopDelivery)
         return 0
     end
     local PlayerState = UGCBackpackSystemV2.GetPlayerStateByBackpackComponent(self)
+    -- 预装件严格按实际背包空格判断，避免使用快捷栏的剩余额度。
+    if self.DisplayLoadoutItemID == InItemID and self:IsBackpackAreaFull(PlayerController, PlayerState) then
+        return 0
+    end
     -- 只进道具栏的物品（InventoryConfig.BackpackExcludedTags）：道具栏装不下就提示并拒绝获得，不往背包塞
     if self:RejectIfBarCannotFit(PlayerController, PlayerState, InItemID, InCount) then
         return 0
