@@ -1,4 +1,10 @@
 ---@class WBP_DisplayCommodity_C:UUserWidget
+---@field BuyButton UButton
+---@field CommodityIcon UImage
+---@field GoldIcon UImage
+---@field HeadingRule UImage
+--Edit Below--
+---@class WBP_DisplayCommodity_C:UUserWidget
 -- 许可沿用所属项目。购买面板只渲染当前焦点与交易状态。
 local WBP_DisplayCommodity = {}
 
@@ -20,13 +26,37 @@ end
 
 -- 显示新聚焦商品。空图标收起其插槽，标题可以占满整行。
 function WBP_DisplayCommodity:SetCommodity(row)
-    self:GetWidgetFromName('CommodityName'):SetText(tostring(row.Name))
+    local name = tostring(row.Name):gsub('[\r\n]+', ' ')
+    self:GetWidgetFromName('CommodityName'):SetText(name)
+    self:GetWidgetFromName('CommodityNameEllipsis'):SetText(name)
     self:GetWidgetFromName('CommodityDescription'):SetText(tostring(row.Description or ''))
     local iconSlot = self:GetWidgetFromName('CommodityIconSize')
     if row.Icon then
         self:GetWidgetFromName('CommodityIcon'):SetBrushFromTexture(row.Icon, false)
     end
     iconSlot:SetVisibility(row.Icon and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    self.TitleWidthAtMinimum = nil
+end
+
+-- 根据当前布局在缩放标题和省略标题之间切换。最小字号由省略控件的字体设置决定。
+function WBP_DisplayCommodity:UpdateCommodityNameLayout()
+    local area = self:GetWidgetFromName('CommodityTitleArea')
+    local width = UGCWidgetUtility.GetLocalSize(UGCWidgetUtility.GetWidgetGeometry(area)).X
+    if width <= 0 then return end
+
+    local title = self:GetWidgetFromName('CommodityName')
+    local ellipsis = self:GetWidgetFromName('CommodityNameEllipsis')
+    if self.TitleWidthAtMinimum == nil then
+        title:ForceLayoutPrepass()
+        self.TitleWidthAtMinimum = title:GetDesiredSize().X * ellipsis.Font.Size / title.Font.Size
+    end
+    local useEllipsis = width < self.TitleWidthAtMinimum
+    if self.TitleUsesEllipsis ~= useEllipsis then
+        self.TitleUsesEllipsis = useEllipsis
+        local scale = self:GetWidgetFromName('CommodityTitleScale')
+        scale:SetVisibility(useEllipsis and ESlateVisibility.Hidden or ESlateVisibility.HitTestInvisible)
+        ellipsis:SetVisibility(useEllipsis and ESlateVisibility.HitTestInvisible or ESlateVisibility.Hidden)
+    end
 end
 
 -- 按复制库存和当前请求状态更新面板中的价格、余量与可点击性。

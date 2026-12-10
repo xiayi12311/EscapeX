@@ -107,6 +107,7 @@ local function updateDisplay(c, pawn)
         widget:SetPurchaseState(remaining,price,busy,c.displayMessage)
     end
     widget:SetVisibility(ESlateVisibility.SelfHitTestInvisible)
+    widget:UpdateCommodityNameLayout()
 end
 
 -- 仅消费正在等待的请求结果，售罄销毁时仍保留成功反馈。
