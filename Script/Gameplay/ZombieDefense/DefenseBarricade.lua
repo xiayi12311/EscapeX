@@ -1,6 +1,6 @@
 -- Server-authoritative board state for placed window points. No timers and no
--- engine calls: every entry point takes trusted server time, and install
--- completion takes the caller's eligibility predicate, so the same object can
+-- engine calls: timed operations take trusted server time, and install
+-- completion takes a payment callback, so the same object can
 -- be exercised offline. Boards are stored outermost first; zombie damage always
 -- hits the outermost surviving board and never carries into the next one.
 local Barricade = {}
@@ -98,9 +98,8 @@ function Barricade:Summary()
     return summary
 end
 
--- One installer per window and one window per player; a passing zombie blocks a
--- new board, because the board would otherwise seal the entrance mid-climb.
-function Barricade:TryInstall(pointId, playerKey)
+-- 预约空闲板槽，并以服务端时间计算最早可结算的时刻。正在翻窗时拒绝预约。
+function Barricade:TryInstall(pointId, playerKey, now)
     assert(type(playerKey) == 'number' and playerKey >= 0, 'INVALID_PLAYER_KEY')
     local window, reason = self:_window(pointId)
     if not window then return false, reason end
@@ -112,11 +111,12 @@ function Barricade:TryInstall(pointId, playerKey)
     if self.Installer[playerKey] then return false, 'ALREADY_INSTALLING' end
     if #window.Climbers > 0 then return false, 'CLIMB_IN_PROGRESS' end
     window.Installer = playerKey
+    window.InstallReadyAt = now + window.Config.InstallSeconds
     self.Installer[playerKey] = pointId
     return true
 end
 
--- Returns the interrupted window id, or nil when this player was not installing.
+-- 释放玩家的预约和计时，返回窗点 ID。没有预约时返回 nil。
 function Barricade:ReleasePlayer(playerKey)
     local pointId = self.Installer[playerKey]
     if not pointId then return nil end
@@ -124,6 +124,7 @@ function Barricade:ReleasePlayer(playerKey)
     self.Installer[playerKey] = nil
     if window and window.Installer == playerKey then
         window.Installer = nil
+        window.InstallReadyAt = nil
     end
     return pointId
 end
@@ -137,12 +138,12 @@ function Barricade:CancelWindow(pointId, playerKey)
     return true
 end
 
+-- 释放所有安装预约，供守点清理使用。返回取消的预约数。
 function Barricade:InterruptAll()
     local interrupted = 0
     for _, window in ipairs(self.List) do
         if window.Installer then
-            self.Installer[window.Installer] = nil
-            window.Installer = nil
+            self:ReleasePlayer(window.Installer)
             interrupted = interrupted + 1
         end
     end
@@ -157,15 +158,18 @@ local function nextVisualSlot(window)
     end
 end
 
-function Barricade:CompleteInstall(pointId, playerKey, consume)
+-- 校验读条和板槽后调用 pay 扣款。过早到达的请求保留预约并返回剩余秒数。
+function Barricade:CompleteInstall(pointId, playerKey, now, pay)
     local window, reason = self:_window(pointId)
     if not window then return false, reason end
     if window.Installer == nil or window.Installer ~= playerKey then return false, 'NOT_INSTALLING' end
+    if now < window.InstallReadyAt then return false, 'INSTALL_TOO_EARLY', window.InstallReadyAt - now end
     self:ReleasePlayer(playerKey)
     if #window.Climbers > 0 then return false, 'CLIMB_IN_PROGRESS' end
     if #window.Boards >= window.Config.BoardsPerWindow then return false, 'WINDOW_FULL' end
     local slot = assert(nextVisualSlot(window), 'NO_FREE_BOARD_VISUAL_SLOT')
-    if consume and not consume() then return false, 'BOARD_ITEM_REQUIRED' end
+    local paid, paymentError = pay()
+    if not paid then return false, paymentError end
     window.Boards[#window.Boards + 1] = window.Config.BoardDurability
     window.VisualSlots[#window.VisualSlots + 1] = slot
     window.InstalledSlots[slot] = true
@@ -185,8 +189,7 @@ function Barricade:BeginClimb(pointId, enemyId)
     local interrupted = nil
     if window.Installer then
         interrupted = window.Installer
-        self.Installer[interrupted] = nil
-        window.Installer = nil
+        self:ReleasePlayer(interrupted)
     end
     window.Climbers[#window.Climbers + 1] = enemyId
     return true, interrupted

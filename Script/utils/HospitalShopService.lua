@@ -28,6 +28,27 @@ local function PlayerRecord(Owner, Key, StartingFunds)
     return Record
 end
 
+-- 检查或扣除常驻金币。封窗与常驻商店、展示点共享同一笔个人余额。
+-- 只有板槽已通过最终校验时才传 Spend=true，期间无需打开商店。
+function HospitalShopService.UseSchoolFunds(GM, Key, Cost, Spend)
+    assert(Valid(GM) and GM:HasAuthority() and IsInteger(Key, 0), 'INVALID_SCHOOL_FUNDS_OWNER')
+    assert(IsInteger(Cost, 1), 'INVALID_SCHOOL_FUNDS_COST')
+    local Record = PlayerRecord(GM, Key, Catalog.Shops.SpawnShop.StartingFunds)
+    if Record.bBusy then return false, 'FUNDS_BUSY' end
+    if Record.Fault then return false, 'FUNDS_UNAVAILABLE' end
+    if Record.Funds < Cost then return false, 'INSUFFICIENT_FUNDS' end
+    if Spend then Record.Funds = Record.Funds - Cost end
+    return true
+end
+
+-- 将已结算的击杀赏金加到常驻金币。发货失败的退款仍在同一余额上加回原扣款。
+function HospitalShopService.CreditSchoolFunds(GM, Key, Amount)
+    assert(Valid(GM) and GM:HasAuthority() and IsInteger(Key, 0), 'INVALID_SCHOOL_FUNDS_OWNER')
+    assert(IsInteger(Amount, 1), 'INVALID_SCHOOL_FUNDS_CREDIT')
+    local Record = PlayerRecord(GM, Key, Catalog.Shops.SpawnShop.StartingFunds)
+    Record.Funds = Record.Funds + Amount
+end
+
 local function EnsureRound(PC)
     if PC.bHospitalShopBuying then return end
     PC.HospitalShopPlayerRecord = nil

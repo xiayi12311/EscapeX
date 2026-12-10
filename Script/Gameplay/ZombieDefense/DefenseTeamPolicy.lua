@@ -86,6 +86,16 @@ function M.CanShop(gm, encounter, key)
     return member ~= nil and not member.Dead and not member.Offline and UGCPlayerStateSystem.IsAlive(key)
 end
 
+-- 返回在线且存活的参战玩家键。用于只向解锁时仍在场的玩家发放装备。
+function M.GetLivingKeys(gm, encounter)
+    server(gm)
+    local result = {}
+    for key in pairs(owners[gm] and owners[gm][encounter] or {}) do
+        if M.CanShop(gm, encounter, key) then result[#result + 1] = key end
+    end
+    return result
+end
+
 -- Approved rules: all dead fails; a disconnect does not fail by itself. If the
 -- players still online are wiped the encounter fails even while someone else is
 -- offline; if nobody is online but a member is still alive, the team waits for

@@ -18,6 +18,12 @@ function UGCPlayerPawn:ReceiveBeginPlay()
     end
 end
 
+-- 只在玩家承伤的服务端钩子应用波次怪倍率，木板和其他怪物走各自结算。
+function UGCPlayerPawn:UGC_TakeDamageOverrideEvent(damage, damageType, instigator, causer, hit)
+    local Engine = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEngineAdapter')
+    return damage * Engine.GetPlayerDamageMultiplier(causer, instigator)
+end
+
 function UGCPlayerPawn:SetCurrentProp(itemId)
     if UGCGameSystem.IsServer() then return end
     local component = self.CurrentPropMesh

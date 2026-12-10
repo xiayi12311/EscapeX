@@ -28,24 +28,24 @@ local function indexed(rows, field, minimum, maximum, name)
     return values, last
 end
 
+-- 读取固定时间波次和四项人数倍率，表项缺失会阻止启动。
 function Config.Load()
     local waveTable, difficultyTable = 'DT_ZS_Waves', 'DT_ZS_Difficulty'
     local rows, err = readRows(waveTable)
     if not rows then return nil, err end
-    local phases, last = indexed(rows, 'Phase', 0, math.huge, waveTable)
+    local phases, last = indexed(rows, 'Phase', 0, 5, waveTable)
     if not phases then return nil, last end
     local opening = phases[0]
     if not opening then return nil, 'WAVE_TABLE_MISSING_INDEX: ' .. waveTable .. ' Phase=0' end
     if opening.Count ~= 0 or opening.BatchSize ~= 0 or opening.IntervalSeconds ~= 0 then
         return nil, 'WAVE_TABLE_INVALID_PREPARATION: ' .. waveTable .. ' Phase=0'
     end
-    if last == 0 then return nil, 'WAVE_TABLE_MISSING_INDEX: ' .. waveTable .. ' Phase=1' end
     local waves = {}
-    for phase = 1, last do
+    for phase = 1, 5 do
         local row = phases[phase]
         if not row then return nil, 'WAVE_TABLE_MISSING_INDEX: ' .. waveTable .. ' Phase=' .. phase end
         waves[phase] = {Count = row.Count, BatchSize = row.BatchSize,
-            IntervalSeconds = row.IntervalSeconds, RestSeconds = row.WaitSeconds}
+            IntervalSeconds = row.IntervalSeconds, StartSeconds = row.StartSeconds, Bounty = row.Bounty}
     end
 
     rows, err = readRows(difficultyTable)
@@ -59,12 +59,11 @@ function Config.Load()
         if not row then
             return nil, 'WAVE_TABLE_MISSING_INDEX: ' .. difficultyTable .. ' PlayerCount=' .. count
         end
-        difficulties[count] = {CountMultiplier = row.CountMultiplier,
-            IntervalMultiplier = row.IntervalMultiplier, AliveLimit = row.AliveLimit}
+        difficulties[count] = {CountMultiplier = row.CountMultiplier, HealthMultiplier = row.HealthMultiplier,
+            PlayerDamageMultiplier = row.PlayerDamageMultiplier, BoardDamageMultiplier = row.BoardDamageMultiplier}
     end
     return {
-        Version = 'prototype-0.2-player-survival',
-        TargetDurationSeconds = {Min = 180, Max = 300},
+        Version = 'device-charge-clear',
         PreparationSeconds = opening.WaitSeconds,
         Waves = waves,
         Difficulties = difficulties,

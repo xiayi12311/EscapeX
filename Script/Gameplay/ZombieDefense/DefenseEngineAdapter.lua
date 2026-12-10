@@ -254,7 +254,23 @@ function Adapter.Prepare(context, points, catalog)
     return plans
 end
 
-function Adapter.Spawn(context, plan, onDeath)
+-- 设置难度倍率放大后的出生生命，确认最大生命与当前生命均已经应用。
+local function setSpawnHealth(actor, multiplier)
+    local base = UGCAttributeSystem.GetGameAttributeValue(actor, 'HealthMax')
+    assert(type(base) == 'number' and base > 0 and base < math.huge, 'INVALID_ZOMBIE_BASE_HEALTH')
+    local health = base * multiplier
+    assert(health > 0 and health < math.huge, 'INVALID_ZOMBIE_SPAWN_HEALTH')
+    UGCAttributeSystem.SetGameAttributeValue(actor, 'HealthMax', health)
+    UGCAttributeSystem.SetGameAttributeValue(actor, 'Health', health)
+    for _, attribute in ipairs({'HealthMax', 'Health'}) do
+        local actual = UGCAttributeSystem.GetGameAttributeValue(actor, attribute)
+        assert(type(actual) == 'number' and math.abs(actual - health) <= health * 0.00001,
+            'ZOMBIE_SPAWN_HEALTH_MISMATCH: ' .. attribute .. ' expected=' .. health .. ' actual=' .. tostring(actual))
+    end
+end
+
+-- 生成本局波次怪。伤害倍率随实例登记，非波次怪不会受该倍率影响。
+function Adapter.Spawn(context, plan, onDeath, difficulty)
     Adapter.ValidateContext(context)
     local point = plan.Point
     if not KismetSystemLibrary.IsValid(point) or not point.Enabled
@@ -274,7 +290,15 @@ function Adapter.Spawn(context, plan, onDeath)
         return nil, 'ENGINE_SPAWN_FAILED'
     end
     if bindings[actor] then return nil, 'ENEMY_ALREADY_BOUND' end
+    if difficulty.HealthMultiplier ~= 1 then
+        local ok, reason = pcall(setSpawnHealth, actor, difficulty.HealthMultiplier)
+        if not ok then
+            actor:K2_DestroyActor()
+            return nil, tostring(reason)
+        end
+    end
     bindings[actor] = {Context = context, OnDeath = onDeath, Placement = plan.Placement,
+        PlayerDamageMultiplier = difficulty.PlayerDamageMultiplier,
         BoardDropChance = plan.BoardDropChance, BoardItemId = plan.BoardItemId}
     return actor
 end
@@ -290,7 +314,18 @@ function Adapter.SpawnBoss(context, plan, onDeath)
     return actor
 end
 
-function Adapter.NotifyDeath(actor)
+-- 返回波次怪的玩家伤害倍率。武器或技能是 DamageCauser 时，检查伤害来源控制器的 Pawn。
+function Adapter.GetPlayerDamageMultiplier(causer, instigator)
+    local binding = causer and bindings[causer]
+    if not binding and KismetSystemLibrary.IsValid(instigator) then
+        local pawn = instigator:K2_GetPawn()
+        binding = pawn and bindings[pawn]
+    end
+    return binding and binding.PlayerDamageMultiplier or 1
+end
+
+-- 消费实例登记，保证同一怪只上报一次死亡。instigator 可以为空。
+function Adapter.NotifyDeath(actor, instigator)
     if not actor:HasAuthority() then return false, 'DEFENSE_SERVER_ONLY' end
     local binding = bindings[actor]
     if not binding then return false, 'UNTRACKED_ENEMY' end
@@ -298,7 +333,7 @@ function Adapter.NotifyDeath(actor)
     if not KismetSystemLibrary.IsValid(binding.Context) then
         return false, 'WORLD_CONTEXT_ENDED'
     end
-    binding.OnDeath(actor)
+    binding.OnDeath(actor, instigator)
     local chance = binding.BoardDropChance
     if chance and chance > 0 and math.random() < chance then
         local at = actor:K2_GetActorLocation()

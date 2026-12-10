@@ -38,6 +38,16 @@ local function target(c, pawn)
         end
     end
 end
+-- 在近处瞄准悬浮模型时也能显示拾取按钮。模型自身没有碰撞，避免挡住子弹。
+local function nearbyReward(c, pawn)
+    for _, point in pairs(c.starts or {}) do
+        if Start.RewardRunId(point, pawn, c.key)
+            and c.widget:SetWorldAnchor(c.pc, point.FlamethrowerDisplay:K2_GetComponentLocation()) then
+            return point
+        end
+    end
+end
+
 -- Shop points are scene-component markers, so a collision trace cannot select them.
 local function nearbyShop(c, pawn)
     local origin = pawn:K2_GetActorLocation()
@@ -132,6 +142,7 @@ function M.Update()
     local point, shop, display
     if valid(pawn) then
         point, display = target(c, pawn)
+        if not point then point = nearbyReward(c, pawn) end
         if not point then point = nearbyShop(c, pawn); shop = point ~= nil end
     end
     c.shop, c.display = shop, display
@@ -144,13 +155,24 @@ function M.Update()
     end
     updateDisplay(c, pawn)
     local show = valid(point) and not display
+    local reward = show and not shop and Start.RewardRunId(point, pawn, c.key)
+    if reward == c.claimedReward then reward = nil end
+    c.reward = reward
     c.widget:SetButtonVisible(show)
     local projected = false
     if show then
-        local label = shop and (c.error or '商店') or point.DefenseStarted and Start.Config.StartedLabel
-            or (c.pending and Start.Config.PendingLabel or (c.error and ('启动失败: '..c.error) or Start.Config.Label))
+        local label, anchor = nil, point.InteractionPoint
+        if shop then
+            label = c.error or '商店'
+        elseif reward then
+            label = c.rewardPending and '拾取中' or '拾取火焰喷射器'
+            anchor = point.FlamethrowerDisplay
+        else
+            label = point.DefenseStarted and Start.Config.StartedLabel or
+                (c.pending and Start.Config.PendingLabel or (c.error and ('启动失败: '..c.error) or Start.Config.Label))
+        end
         c.widget.WBP_Interact_Left:Configure(c.widget,label)
-        projected = c.widget:SetWorldAnchor(c.pc,point.InteractionPoint:K2_GetComponentLocation())
+        projected = c.widget:SetWorldAnchor(c.pc,anchor:K2_GetComponentLocation())
     end
     c.widget:SetVisibility(projected and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
 end
@@ -161,6 +183,17 @@ function M.Result(sequence, ok, reason)
     c.error = not ok and tostring(reason) or nil
     if not ok then ugcprint('[ZombieStart] request rejected: '..tostring(reason)) end
 end
+-- 显示本人的服务端拾取结果。已成功的局次暂时隐藏提示，等待装置资格快照同步。
+function M.RewardResult(sequence, ok, message)
+    local c = current
+    local pending = c and c.rewardPending
+    if not pending or pending.Sequence ~= sequence then return end
+    c.rewardPending = nil
+    if ok then c.claimedReward = pending.RunId end
+    c.pc:ClientSchoolTip(message)
+    M.Update()
+end
+
 function M.ShopDenied(point)
     if current and current.shop and current.target == point then
         local config = Catalog.Shops[point.ShopConfigId]
@@ -174,7 +207,7 @@ function M.Begin(pc)
     local class = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(World.Classes.Start))
     if not class then ugcprint('[ZombieStart] start class unavailable');return false end
     local shopClass = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(World.Classes.Shop))
-    local c = {pc=pc,class=class,shopClass=shopClass}
+    local c = {pc=pc,class=class,shopClass=shopClass, key=UGCGameSystem.GetPlayerKeyByPlayerController(pc)}
     current = c
     UGCWidgetUtility.CreateWidgetAsync(UI.WidgetClassPath,function(widget)
         if current ~= c then
@@ -194,18 +227,24 @@ function M.Begin(pc)
                 UnrealNetwork.CallUnrealRPC(pc,pc,'ServerOpenDefenseShop',point)
                 return
             end
+            if c.reward and not c.rewardPending then
+                pc.ZombieRewardClientSequence = (pc.ZombieRewardClientSequence or 0) + 1
+                local sequence = pc.ZombieRewardClientSequence
+                c.rewardPending = {Sequence=sequence, RunId=c.reward}
+                UnrealNetwork.CallUnrealRPC(pc, pc, 'ServerRequestZombieReward', point, c.reward, sequence)
+                return
+            end
             if c.pending or point.DefenseStarted then return end
             pc.ZombieStartClientSequence = (pc.ZombieStartClientSequence or 0)+1
             c.pending=pc.ZombieStartClientSequence
             UnrealNetwork.CallUnrealRPC(pc,pc,'ServerRequestZombieStart',point,c.pending)
         end,function()end)
-        if c.shopClass then
-            local function refreshShops()
-                c.shops = UGCActorComponentUtility.GetAllActorsOfClass(pc, c.shopClass)
-            end
-            refreshShops()
-            c.shopTimer = UGCTimerUtility.CreateLuaTimer(1, refreshShops, true)
+        local function refreshPoints()
+            c.starts = UGCActorComponentUtility.GetAllActorsOfClass(pc, c.class)
+            if c.shopClass then c.shops = UGCActorComponentUtility.GetAllActorsOfClass(pc, c.shopClass) end
         end
+        refreshPoints()
+        c.shopTimer = UGCTimerUtility.CreateLuaTimer(1, refreshPoints, true)
         c.timer = UGCTimerUtility.CreateLuaTimer(UI.DetectInterval,M.Update,true)
     end)
     return true

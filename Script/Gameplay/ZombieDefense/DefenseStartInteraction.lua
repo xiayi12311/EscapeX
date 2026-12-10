@@ -1,7 +1,8 @@
 -- Start requests only. Wave progression and authoritative team rules remain external.
 local World = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWorldPoints')
+local Catalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 local M = {}
-M.Config = {Range = 350, Label = '启动', StartedLabel = '已启动', PendingLabel = '启动中'}
+M.Config = {Range = 350, Label = '启动充能装置', StartedLabel = '已启动', PendingLabel = '启动中'}
 local serial = 0
 local function valid(o) return o ~= nil and KismetSystemLibrary.IsValid(o) end
 function M.InRange(point, pawn)
@@ -38,11 +39,16 @@ local Message = {
     INVALID_COUNT = '每波刷怪总数须为正整数',
     INVALID_BATCH = '每批数量须为正整数',
     INVALID_INTERVAL = '批次间隔须大于 0',
-    INVALID_REST = '休息时间须为非负数',
-    FINAL_WAVE_REST = '最后一波的休息时间须填 0',
-    INVALID_MULTIPLIER = '数量倍率须大于 0',
-    INVALID_INTERVAL_MULTIPLIER = '间隔倍率须大于 0',
-    INVALID_LIMIT = '同场存活上限须为正整数',
+    INVALID_WAVE_START = '战斗波次的开始时间须递增，首波须填 0',
+    INVALID_BOUNTY = '单只赏金须为非负整数',
+    INVALID_DIFFICULTY_MULTIPLIER = '人数档的倍率须大于 0',
+    INVALID_SCALED_COUNT = '倍率换算后的怪物数量无效',
+    INVALID_WAVES = '防守需要 5 波战斗配置',
+    REWARD_UNAVAILABLE = '当前没有可领取的喷射器',
+    REWARD_BUSY = '正在领取喷射器',
+    REWARD_NO_SPACE = '背包空间不足，请腾出空间后再领取',
+    REWARD_INVENTORY_UNAVAILABLE = '补给暂时无法领取',
+    REWARD_RECEIVED = '已拾取火焰喷射器和燃料',
 }
 function M.ErrorText(reason)
     if type(reason) ~= 'table' then
@@ -96,4 +102,46 @@ function M.Request(controller, point)
     point.DefenseStarted = true
     return true
 end
+-- 使用装置交互锚点检查玩家是否在近距离内。客户端提示与服务端共用距离配置。
+local function rewardInRange(point, pawn)
+    if not (valid(pawn) and valid(point.InteractionPoint)) then return false end
+    local a, b = point.InteractionPoint:K2_GetComponentLocation(), pawn:K2_GetActorLocation()
+    local range = Catalog.FlamethrowerReward.PickupRange
+    return (a.X-b.X)^2 + (a.Y-b.Y)^2 + (a.Z-b.Z)^2 <= range^2
+end
+
+-- 从客户端的装置快照中取得可领取的局次。真实发放时服务端还要复核这些条件。
+function M.RewardRunId(point, pawn, key)
+    if not valid(point) or not point.Enabled or not rewardInRange(point, pawn) then return nil end
+    local state = point.DefenseRewardState
+    for _, member in ipairs(state and state.Keys or {}) do
+        if member == key then return state.RunId end
+    end
+end
+
+-- 验证局次、实际启动点、玩家存活和近距离，再消费本局里属于该玩家的领取资格。
+function M.RequestReward(controller, point, runId)
+    if not (valid(controller) and controller:HasAuthority() and valid(point)) then
+        return false, 'INVALID_START_REQUEST'
+    end
+    local class = UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(World.Classes.Start))
+    if not class or not UE.IsA(point, class) or not point.Enabled then
+        return false, 'INVALID_START_POINT'
+    end
+    local gm = UGCGameSystem.GetGameMode()
+    local service = valid(gm) and gm.ZombieDefenseService
+    local run = service and not service.Closed and service.Runs[point.EncounterId]
+    if not run or run.StartPoint ~= point or run.Session.InstanceId ~= runId or run.Session.State == 'Failed' then
+        return false, 'REWARD_UNAVAILABLE'
+    end
+    local key = UGCGameSystem.GetPlayerKeyByPlayerController(controller)
+    if type(key) ~= 'number' or key < 0 or not UGCPlayerStateSystem.IsAlive(key) then
+        return false, 'REWARD_UNAVAILABLE'
+    end
+    local pawn = UGCGameSystem.GetPlayerPawnByPlayerController(controller)
+    if not rewardInRange(point, pawn) then return false, 'OUT_OF_RANGE' end
+    local equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
+    return equipment.Claim(run, key, pawn)
+end
+
 return M

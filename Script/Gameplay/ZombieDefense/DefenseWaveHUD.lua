@@ -77,7 +77,8 @@ local function updateDefenseStage(c)
     local percent=stage and stage.Percent
     if stageId==c.stageId and count==c.count and percent==c.percent then return end
     c.stageId,c.count,c.percent=stageId,count,percent
-    GlobalHUD.SetStage(c.pc,StageKey,stage and {Priority=20,Title='守点',CountText=count,Percent=percent} or nil)
+    GlobalHUD.SetStage(c.pc, StageKey, stage and {Priority=20, Title='守住装置',
+        CountText=count, Percent=percent, HideHint=true} or nil, true)
 end
 
 -- 更新守点阶段和原有独立的 Boss 血条。

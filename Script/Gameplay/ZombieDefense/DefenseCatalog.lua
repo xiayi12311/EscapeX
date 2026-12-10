@@ -3,7 +3,12 @@ local Config = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCo
 local targeting = {RepathSeconds = 0.6, WindowStopRadius = 5}
 return {
     Modes = {Prototype = Config},
+    -- 板材物品仍用于掉落。补板价格由服务端和交互按钮共用。
     BoardItemId = 8310006,
+    BoardInstallPrice = 15,
+    SpawnRetrySeconds = 0.5,
+    -- 官方喷射器使用燃气瓶弹药。赠送量按默认 50 发容量的两倍配置。
+    FlamethrowerReward = {WeaponItemId = 831105004, FuelItemId = 831309001, FuelCount = 100, PickupRange = 210},
     BossEncounters = {
         DefenseMainTest = {
             Level = 'UGCmap',

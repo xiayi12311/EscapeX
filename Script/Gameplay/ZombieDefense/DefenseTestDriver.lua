@@ -28,10 +28,12 @@ local function publish(point, snapshot, reason, now)
         text = '波次错误: '..Interaction.ErrorText(reason)
     elseif snapshot.State == 'Preparing' then
         text = '准备 '..math.max(0,math.ceil(snapshot.ReadyAt-now))..'秒'
-    elseif snapshot.State == 'Resting' then
-        text = '下一波 '..math.max(0,math.ceil(snapshot.ReadyAt-now))..'秒'
     elseif snapshot.State == 'Fighting' then
-        text = '第'..snapshot.WaveIndex..'/'..snapshot.WaveCount..'波 存活'..snapshot.AliveCount
+        if snapshot.ReadyAt then
+            text = '下一波 '..math.max(0,math.ceil(snapshot.ReadyAt-now))..'秒'
+        else
+            text = '剩余 '..snapshot.RemainingEnemies..' 只'
+        end
     elseif snapshot.State == 'Succeeded' then
         text = snapshot.BossState == 'Active' and '变异班主任已出现' or '全部波次完成'
     elseif snapshot.State == 'Failed' then text = '已失败' end
@@ -41,15 +43,11 @@ local function publish(point, snapshot, reason, now)
     local event=phase=='Succeeded' and (snapshot.BossState=='Active' and 'BossAppeared' or 'Completed')
         or (phase=='Failed' and 'Failed') or nil
     local runId=snapshot and snapshot.InstanceId
-    local ratio
-    if snapshot and type(snapshot.WaveIndex)=='number' and type(snapshot.WaveCount)=='number'
-        and snapshot.WaveCount>0 then
-        ratio=snapshot.WaveIndex/snapshot.WaveCount
-    end
+    local ratio=snapshot and snapshot.ChargePercent
     local previous=point.DefenseHUDState
     if not previous or previous.CountText~=text or previous.Percent~=ratio or previous.Phase~=phase
         or previous.RunId~=runId or previous.Event~=event then
-        point.DefenseHUDState={Phase=phase,RunId=runId,CountText=text,Percent=ratio,Event=event}
+        point:SetDefenseHUDState({Phase=phase,RunId=runId,CountText=text,Percent=ratio,Event=event})
     end
 end
 function M.Start(gm, point, instanceId, count)
@@ -82,8 +80,8 @@ function M.Start(gm, point, instanceId, count)
             if valid(point) and point.DefenseStatusText~='自动推进已停止，需重开遭遇' then
                 point.DefenseStatusText='自动推进已停止，需重开遭遇'
                 local previous=point.DefenseHUDState or {}
-                point.DefenseHUDState={Phase='Stopped',RunId=previous.RunId,CountText=point.DefenseStatusText,
-                    Percent=previous.Percent}
+                point:SetDefenseHUDState({Phase='Stopped',RunId=previous.RunId,CountText=point.DefenseStatusText,
+                    Percent=previous.Percent})
             end
             M.Stop(gm);return
         end
@@ -97,8 +95,8 @@ function M.Start(gm, point, instanceId, count)
             if valid(point) and point.DefenseStatusText~='等待玩家重连' then
                 point.DefenseStatusText='等待玩家重连'
                 local previous=point.DefenseHUDState or {}
-                point.DefenseHUDState={Phase='Paused',RunId=previous.RunId,CountText=point.DefenseStatusText,
-                    Percent=previous.Percent}
+                point:SetDefenseHUDState({Phase='Paused',RunId=previous.RunId,CountText=point.DefenseStatusText,
+                    Percent=previous.Percent})
             end
             return
         end
@@ -106,9 +104,8 @@ function M.Start(gm, point, instanceId, count)
         -- after sampling the roster again. Killed may fail immediately in between.
         local snapshot, err = gm:StepZombieDefense(encounter,teamFailed,not run.VictoryCandidate)
         if snapshot then
-            run.VictoryCandidate = snapshot.State=='Fighting' and snapshot.WaveIndex==snapshot.WaveCount
-                and snapshot.Generated==snapshot.Total and snapshot.PendingCount==0
-                and snapshot.AliveCount==0 and not snapshot.Error and not snapshot.AdapterError
+            run.VictoryCandidate = snapshot.State=='Fighting' and snapshot.ReadyForVictory
+                and not snapshot.AdapterError
         end
         if snapshot and not err then err = snapshot.Error or snapshot.AdapterError end
         publish(point,snapshot,err or (not snapshot and 'MISSING_SNAPSHOT' or nil),KismetSystemLibrary.GetGameTimeInSeconds(gm))

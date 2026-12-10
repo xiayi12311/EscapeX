@@ -90,6 +90,7 @@ function PlayerController:GetAvailableServerRPCs()
         'RPC_Server_BuyCommodity', 'RPC_Server_RefreshHospitalShop', 'RPC_Server_LockHospitalShop',
         'RPC_Client_HospitalShopState', 'ServerBuyDisplayCommodity',
         'ServerRequestZombieBoard', 'ServerCompleteZombieBoard', 'ServerCancelZombieBoard', 'ClientZombieBoardResult',
+        'ServerRequestZombieReward', 'ClientZombieRewardResult',
         'ServerRequestBossBreakShot'
 end
 
@@ -358,18 +359,36 @@ function PlayerController:ClientZombieStartResult(sequence, ok, reason)
     ZombieStartFocus.Result(sequence, ok, reason)
 end
 
+-- 处理与当前局次绑定的拾取请求。旧序号不能重放之前的请求。
+function PlayerController:ServerRequestZombieReward(point, runId, sequence)
+    if not self:HasAuthority() or not validSequence(sequence)
+        or sequence <= (self.ZombieRewardSequence or 0) then return end
+    self.ZombieRewardSequence = sequence
+    local ok, reason = ZombieStart.RequestReward(self, point, runId)
+    UnrealNetwork.CallUnrealRPC(self, self, 'ClientZombieRewardResult', sequence, ok, ZombieStart.ErrorText(reason))
+end
+
+-- 交给当前客户端交互层消费对应序号的回应。
+function PlayerController:ClientZombieRewardResult(sequence, ok, message)
+    ZombieStartFocus.RewardResult(sequence, ok, message)
+end
+
+-- 转发本次按住操作的预约结果，旧序号无法重新占用板槽。
 function PlayerController:ServerRequestZombieBoard(point, sequence)
     if not self:HasAuthority() or not validSequence(sequence)
         or sequence <= (self.ZombieBoardSequence or 0) then return end
     self.ZombieBoardSequence = sequence
-    local ok = ZombieBoard.RequestInstall(self, point)
-    UnrealNetwork.CallUnrealRPC(self, self, 'ClientZombieBoardResult', sequence, ok, false)
+    local ok, reason = ZombieBoard.RequestInstall(self, point)
+    UnrealNetwork.CallUnrealRPC(self, self, 'ClientZombieBoardResult', sequence, ok, false,
+        ok and '' or ZombieBoard.ErrorText(reason), 0)
 end
 
+-- 提交当前预约；服务端读条未到时把剩余秒数返回给原发起者。
 function PlayerController:ServerCompleteZombieBoard(point, sequence)
     if not self:HasAuthority() or not validSequence(sequence) or sequence ~= self.ZombieBoardSequence then return end
-    local ok = ZombieBoard.CompleteInstall(self, point)
-    UnrealNetwork.CallUnrealRPC(self, self, 'ClientZombieBoardResult', sequence, ok, true)
+    local ok, reason, retryAfter = ZombieBoard.CompleteInstall(self, point)
+    UnrealNetwork.CallUnrealRPC(self, self, 'ClientZombieBoardResult', sequence, ok, true,
+        (ok or retryAfter) and '' or ZombieBoard.ErrorText(reason), retryAfter or 0)
 end
 
 function PlayerController:ServerCancelZombieBoard(sequence)
@@ -379,8 +398,9 @@ function PlayerController:ServerCancelZombieBoard(sequence)
     ZombieBoard.CancelInstall(self)
 end
 
-function PlayerController:ClientZombieBoardResult(sequence, ok, completed)
-    ZombieBoardFocus.Result(sequence, ok, completed)
+-- 将服务端预约或结算反馈交给本地封窗交互。
+function PlayerController:ClientZombieBoardResult(sequence, ok, completed, message, retryAfter)
+    ZombieBoardFocus.Result(sequence, ok, completed, message, retryAfter)
 end
 
 -- A silent disconnect keeps the controller alive and never raises the game mode's

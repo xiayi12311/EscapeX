@@ -70,7 +70,7 @@ function M.Update()
     if valid(pawn) and UGCAttributeSystem.GetGameAttributeValue(pawn, 'Health') > 0 then
         found, board = tracePoint(c, pawn)
     end
-    -- 满板或没有板材时，仍可瞄准查看耐久。
+    -- 耐久查看独立于可补板状态。
     if valid(board) and board.ShowHealthFor then board:ShowHealthFor(Catalog.BoardPresentation.HealthOnAimSeconds) end
     if found and distanceTo(pawn, found) > found.InstallRange then
         found = nil
@@ -89,8 +89,8 @@ function M.Update()
         c.hold, hold = nil, nil
     end
     local holding = hold and not hold.finished
+    -- 余额可能在读条时变化，因此金额校验与提示以服务端结果为准。
     local canInstall = status and status.Available
-        and UGCBackpackSystemV2.GetItemCountV2(pawn, Catalog.BoardItemId) > 0
     local target = (holding or canInstall) and found or nil
     if target ~= c.target then
         clear(c)
@@ -102,25 +102,35 @@ function M.Update()
     if not projected then release(c) end
     c.canPress = projected and not hold and canInstall
     c.widget:SetButtonVisible(projected == true)
-    local progress
+    local progress, now
     if projected and holding then
-        local elapsed = KismetSystemLibrary.GetGameTimeInSeconds(c.pc) - hold.pressedAt
+        now = KismetSystemLibrary.GetGameTimeInSeconds(c.pc)
+        local elapsed = now - hold.pressedAt
         progress = math.min(elapsed / hold.duration, 1)
     end
     local button = c.widget.WBP_Interact_Left
     button:SetProgress(progress or 0)
     button:SetProgressVisible(progress ~= nil)
     c.widget:SetVisibility(projected and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
-    if progress == 1 and hold.accepted and not hold.submitted then
+    if progress == 1 and hold.accepted and not hold.submitted and now >= (hold.retryAt or hold.pressedAt) then
         hold.submitted = true
         UnrealNetwork.CallUnrealRPC(c.pc, c.pc, 'ServerCompleteZombieBoard', hold.point, hold.sequence)
     end
 end
-function M.Result(sequence, ok, completed)
+-- 处理当前安装的服务端答复。在本地读条先到时等待剩余秒数，再提交同一预约。
+function M.Result(sequence, ok, completed, message, retryAfter)
     local c = current
     local hold = c and c.hold
     if not hold or hold.sequence ~= sequence or hold.finished then return end
-    if completed or not ok then hold.finished = true else hold.accepted = true end
+    if retryAfter > 0 then
+        hold.retryAt = KismetSystemLibrary.GetGameTimeInSeconds(c.pc) + retryAfter
+        hold.submitted = false
+    elseif completed or not ok then
+        hold.finished = true
+        if not ok then c.pc:ClientSchoolTip(message) end
+    else
+        hold.accepted = true
+    end
     M.Update()
 end
 function M.Begin(pc)
@@ -140,7 +150,7 @@ function M.Begin(pc)
         widget:SetVisibility(ESlateVisibility.Collapsed)
         widget:AddToViewport(20)
         widget:HideProgressVisuals()
-        widget.WBP_Interact_Left:Configure(widget, '长按安装木板')
+        widget.WBP_Interact_Left:Configure(widget, string.format('长按安装木板 · %d 金币', Catalog.BoardInstallPrice))
         widget:SetRequestHandler(function()
             if current ~= c or c.hold then return end
             M.Update()

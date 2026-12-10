@@ -114,7 +114,7 @@ local function updateStageHint(view, stage, now)
     if not stage.TitleOnly and countdown and now < countdown.Deadline then
         hint = string.format('<CountdownNumber>%d</>%s', math.ceil(countdown.Deadline-now), countdown.Suffix)
     end
-    if stage.TitleOnly then hint = '' end
+    if stage.TitleOnly or stage.HideHint then hint = '' end
     if hint == view.lastStageHint then return end
     view.lastStageHint = hint
     view.controls.ProgressHint:SetText(hint)

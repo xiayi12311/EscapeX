@@ -92,8 +92,8 @@ local function spawnBoss(context, run)
         if KismetSystemLibrary.IsValid(run.StartPoint) then
             local point=run.StartPoint
             point.DefenseStatusText='变异班主任已击败'
-            point.DefenseHUDState={Phase='Succeeded',RunId=run.Session.InstanceId,CountText=point.DefenseStatusText,
-                Percent=1,Event='BossDefeated'}
+            point:SetDefenseHUDState({Phase='Succeeded',RunId=run.Session.InstanceId,CountText=point.DefenseStatusText,
+                Percent=1,Event='BossDefeated'})
         end
     end)
     if not actor then
@@ -131,7 +131,7 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     if not plans then return false, errorCode end
     local barricade, boardError = self:_barricade(encounterId)
     if boardError then return false, boardError end
-    local assault, assaultError = self:_buildAssault(barricade)
+    local assault, assaultError = self:_buildAssault(barricade, session.Difficulty.BoardDamageMultiplier)
     if assaultError then return false, assaultError end
     local boardAttack
     if barricade then
@@ -193,11 +193,15 @@ function Service:_barricade(encounterId)
     return built
 end
 
-function Service:_buildAssault(barricade)
+-- 复制本局攻板配置，使板伤倍率只影响当前遭遇的波次怪。
+function Service:_buildAssault(barricade, damageMultiplier)
     if not barricade then return nil end
     local Assault = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseZombieAssault')
-    local config = self.Catalog.BoardAssault
-    if type(config) ~= 'table' then return nil, 'MISSING_BOARD_ASSAULT_CONFIG' end
+    local base = self.Catalog.BoardAssault
+    if type(base) ~= 'table' then return nil, 'MISSING_BOARD_ASSAULT_CONFIG' end
+    local config = {}
+    for key, value in pairs(base) do config[key] = value end
+    config.DamagePerHit = base.DamagePerHit * damageMultiplier
     local assaultConfigs = {}
     for _, window in ipairs(barricade.List) do
         assaultConfigs[window.PointId] = config
@@ -236,15 +240,31 @@ function Service:TickBoardInstalls()
     for encounterId in pairs(self.Barricades) do self:_validateBoardInstalls(encounterId) end
 end
 
+-- 只认引擎死亡事件给出的玩家控制器，按出生请求的波次立即结算个人金币。
+local function grantBounty(gm, instigator, amount)
+    if amount <= 0 or not KismetSystemLibrary.IsValid(instigator) then return end
+    for _, pc in pairs(UGCGameSystem.GetAllPlayerController(false)) do
+        if pc == instigator then
+            local key = UGCGameSystem.GetPlayerKeyByPlayerController(pc)
+            local shop = UGCGameSystem.UGCRequire('Script.utils.HospitalShopService')
+            shop.CreditSchoolFunds(gm, key, amount)
+            return
+        end
+    end
+end
+
+-- 绑定出生波次和赏金。死亡事件在清场统计前完成支付，适配器负责实例去重。
 function Service:_spawn(run, request)
     run.Cursor = run.Cursor % #run.Plans + 1
     local enemyId = request.InstanceId .. ':' .. request.Token
-    local actor, reason = Engine.Spawn(self.Context, run.Plans[run.Cursor], function(dead)
+    local bounty = run.Session.Config.Waves[request.WaveIndex].Bounty
+    local actor, reason = Engine.Spawn(self.Context, run.Plans[run.Cursor], function(_, instigator)
         if not self.Closed then
             run.Deaths[#run.Deaths + 1] = {InstanceId = request.InstanceId,
                 WaveIndex = request.WaveIndex, EnemyId = enemyId}
+            grantBounty(self.Context, instigator, bounty)
         end
-    end)
+    end, run.Session.Difficulty)
     if not actor then
         if reason == 'SPAWN_SPACE_OCCUPIED' then return false, reason end
         run.Session:ReportSpawnFailure(request.InstanceId, request.WaveIndex,
@@ -382,23 +402,34 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
     if state == 'Succeeded' or state == 'Failed' then
         stopWindowCombat(run)
         for _, actor in pairs(run.Actors) do Engine.Release(actor) end
-        if state == 'Succeeded' then spawnBoss(self.Context, run) end
+        if state == 'Succeeded' then
+            spawnBoss(self.Context, run)
+        else
+            local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
+            Equipment.Close(run)
+        end
         return self:Snapshot(encounterId), run.Error
     end
     if session.Error then
         stopWindowCombat(run)
         return self:Snapshot(encounterId), session.Error
     end
-    local requests, spawnError = {}, nil
-    if #run.Deferred == 0 then requests, spawnError = session:ClaimSpawns(now) end
+    session:Tick(now)
+    if session.WaveIndex == #session.Config.Waves and not run.FlamethrowerUnlocked then
+        run.FlamethrowerUnlocked = true
+        local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
+        Equipment.Unlock(self.Context, encounterId, run, self.Catalog.FlamethrowerReward)
+    end
+    local requests, spawnError = session:ClaimSpawns(now)
     if not requests then
         stopWindowCombat(run)
         return self:Snapshot(encounterId), spawnError
     end
-    for _, request in ipairs(requests) do run.Deferred[#run.Deferred+1] = request end
-    if #run.Deferred > 0 and now >= run.RetryAt then
+    -- 新批次先尝试出生，旧请求按短间隔重试。占点不会拦住后续定时波次。
+    if #requests > 0 or (#run.Deferred > 0 and now >= run.RetryAt) then
+        for _, request in ipairs(run.Deferred) do requests[#requests + 1] = request end
         local deferred = {}
-        for _, request in ipairs(run.Deferred) do
+        for _, request in ipairs(requests) do
             local ok, errorCode = self:_spawn(run, request)
             if not ok then
                 if errorCode ~= 'SPAWN_SPACE_OCCUPIED' then
@@ -409,8 +440,7 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
             end
         end
         run.Deferred = deferred
-        run.RetryAt = now + session.Config.Waves[session.WaveIndex].IntervalSeconds
-            * session.Config.Difficulties[session.PlayerCount].IntervalMultiplier
+        run.RetryAt = now + self.Catalog.SpawnRetrySeconds
     end
     publishBoardInteraction(run.Barricade, true)
     return self:Snapshot(encounterId)
@@ -435,8 +465,7 @@ function Service:Snapshot(encounterId)
     return snapshot
 end
 
--- Board requests are separate entry points, not extra parameters on Step, so the
--- wave/team contract cannot be bent by an interaction caller.
+-- 校验窗点、玩家和金币余额，再预约安装。读条期间不占用金币。
 function Service:InstallBoard(encounterId, pointId, playerKey, requestedActor)
     self:_check()
     local barricade = self.Barricades[encounterId]
@@ -445,17 +474,19 @@ function Service:InstallBoard(encounterId, pointId, playerKey, requestedActor)
     if not window or (requestedActor and requestedActor ~= window.Actor) then return false, 'UNKNOWN_WINDOW' end
     local pawn = Engine.InstallEligible(self.Context, playerKey, window.Actor, barricade:Range(pointId))
     if not pawn then return false, 'INSTALLER_INELIGIBLE' end
-    if UGCBackpackSystemV2.GetItemCountV2(pawn, self.Catalog.BoardItemId) < 1 then
-        return false, 'BOARD_ITEM_REQUIRED'
-    end
+    local shop = UGCGameSystem.UGCRequire('Script.utils.HospitalShopService')
+    local affordable, fundsError = shop.UseSchoolFunds(self.Context, playerKey, self.Catalog.BoardInstallPrice, false)
+    if not affordable then return false, fundsError end
     for _, other in pairs(self.Barricades) do
         if other ~= barricade and other.Installer[playerKey] then return false, 'ALREADY_INSTALLING' end
     end
-    local ok, reason = barricade:TryInstall(pointId, playerKey)
+    local now = KismetSystemLibrary.GetGameTimeInSeconds(self.Context)
+    local ok, reason = barricade:TryInstall(pointId, playerKey, now)
     if ok then publishBoardInteraction(barricade, true) end
     return ok, reason
 end
 
+-- 复核安装者与板槽，在提交木板前扣款。读条未到时返回剩余秒数供客户端重试。
 function Service:CompleteBoard(encounterId, pointId, playerKey, requestedActor)
     self:_check()
     local barricade = self.Barricades[encounterId]
@@ -467,11 +498,10 @@ function Service:CompleteBoard(encounterId, pointId, playerKey, requestedActor)
         self:BoardPlayerLeft(encounterId, playerKey)
         return false, 'INSTALLER_INELIGIBLE'
     end
-    local ok, result = barricade:CompleteInstall(pointId, playerKey, function()
-        local itemId = self.Catalog.BoardItemId
-        if pawn.EscapeXGMFreeSupplies then return UGCBackpackSystemV2.GetItemCountV2(pawn, itemId) > 0 end
-        local Inventory = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.Inventory')
-        return Inventory.RemoveOne(pawn, itemId)
+    local shop = UGCGameSystem.UGCRequire('Script.utils.HospitalShopService')
+    local now = KismetSystemLibrary.GetGameTimeInSeconds(self.Context)
+    local ok, result, retryAfter = barricade:CompleteInstall(pointId, playerKey, now, function()
+        return shop.UseSchoolFunds(self.Context, playerKey, self.Catalog.BoardInstallPrice, true)
     end)
     if ok then
         publishBoardSlots(window)
@@ -484,7 +514,7 @@ function Service:CompleteBoard(encounterId, pointId, playerKey, requestedActor)
         end
     end
     publishBoardInteraction(barricade, true)
-    return ok, result
+    return ok, result, retryAfter
 end
 
 function Service:CancelBoard(encounterId, playerKey)
@@ -587,7 +617,8 @@ function Service:Shutdown(resetForGM)
         if resetForGM and KismetSystemLibrary.IsValid(run.StartPoint) then
             run.StartPoint.DefenseStarted = false
             run.StartPoint.DefenseStatusText = ''
-            run.StartPoint.DefenseHUDState = {}
+            run.StartPoint:SetDefenseHUDState({})
+            run.StartPoint:SetDefenseRewardState({})
         end
     end
     for _, barricade in pairs(self.Barricades) do
