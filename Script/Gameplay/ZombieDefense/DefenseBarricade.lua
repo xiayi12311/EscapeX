@@ -41,7 +41,7 @@ function Barricade.New(windows)
         assert(type(pointId) == 'string' and pointId ~= '', 'INVALID_WINDOW_ID')
         assert(not byId[pointId], 'DUPLICATE_WINDOW_ID: ' .. pointId)
         local window = {PointId = pointId, Actor = entry.Actor,
-            Config = windowConfig(entry.Config), Boards = {}, VisualSlots = {}, InstalledSlots = {}, Installer = nil, Climbers = {}}
+            Config = windowConfig(entry.Config), Boards = {}, VisualSlots = {}, InstalledSlots = {}, Installer = nil, Climbers = {}, CrossingCount = 0}
         for slot = 1, window.Config.PreinstalledBoards do
             window.Boards[slot] = window.Config.BoardDurability
             window.VisualSlots[slot] = slot
@@ -109,7 +109,7 @@ function Barricade:TryInstall(pointId, playerKey, now)
         return false, 'WINDOW_BUSY'
     end
     if self.Installer[playerKey] then return false, 'ALREADY_INSTALLING' end
-    if #window.Climbers > 0 then return false, 'CLIMB_IN_PROGRESS' end
+    if #window.Climbers > 0 or window.CrossingCount > 0 then return false, 'CLIMB_IN_PROGRESS' end
     window.Installer = playerKey
     window.InstallReadyAt = now + window.Config.InstallSeconds
     self.Installer[playerKey] = pointId
@@ -165,7 +165,7 @@ function Barricade:CompleteInstall(pointId, playerKey, now, pay)
     if window.Installer == nil or window.Installer ~= playerKey then return false, 'NOT_INSTALLING' end
     if now < window.InstallReadyAt then return false, 'INSTALL_TOO_EARLY', window.InstallReadyAt - now end
     self:ReleasePlayer(playerKey)
-    if #window.Climbers > 0 then return false, 'CLIMB_IN_PROGRESS' end
+    if #window.Climbers > 0 or window.CrossingCount > 0 then return false, 'CLIMB_IN_PROGRESS' end
     if #window.Boards >= window.Config.BoardsPerWindow then return false, 'WINDOW_FULL' end
     local slot = assert(nextVisualSlot(window), 'NO_FREE_BOARD_VISUAL_SLOT')
     local paid, paymentError = pay()

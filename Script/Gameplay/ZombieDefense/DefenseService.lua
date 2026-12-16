@@ -32,7 +32,7 @@ local function publishBoardInteraction(barricade, enabled)
         local actor = window.Actor
         if KismetSystemLibrary.IsValid(actor) then
             local installer = enabled and window.Installer or nil
-            local available = enabled and actor.Enabled == true and installer == nil and #window.Climbers == 0
+            local available = enabled and actor.Enabled == true and installer == nil and #window.Climbers == 0 and window.CrossingCount == 0
                 and #window.Boards < window.Config.BoardsPerWindow
             local old = actor.DefenseBoardInteractionState
             if not old or old.Available ~= available or old.Installer ~= installer then
@@ -46,7 +46,7 @@ local function stopWindowCombat(run)
     if not run.Barricade or run.WindowCombatStopped then return end
     run.WindowCombatStopped = true
     run.Barricade.Assault:InterruptAll()
-    for _, window in ipairs(run.Barricade.List) do window.Climbers = {} end
+    for _, window in ipairs(run.Barricade.List) do window.Climbers, window.CrossingCount = {}, 0 end
     for _, actor in pairs(run.Actors) do
         Engine.StopVault(actor, false)
         Engine.StopBoardAttack(actor, true)
@@ -140,13 +140,13 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     end
     local windows = self.Registry:GetPoints(encounterId, "Window")
     local placement = self.Catalog.Enemies.NormalZombie and self.Catalog.Enemies.NormalZombie.Placement
-    local vaults, vaultError = Engine.PrepareVaults(windows, placement)
+    local vaults, vaultError = Engine.PrepareVaults(windows, placement, self.Catalog.Traversal)
     if not vaults then return false, vaultError end
     local targeting
     local targetConfig = self.Catalog.Targeting and self.Catalog.Targeting[encounterId]
     if targetConfig then
         local targetError
-        targeting, targetError = Engine.PrepareTargeting(windows, targetConfig, self.Catalog.WindowQueue)
+        targeting, targetError = Engine.PrepareTargeting(windows, targetConfig, vaults)
         if not targeting then return false, targetError end
         for _, window in ipairs(windows) do
             local pointId = KismetSystemLibrary.GetPathName(window)
@@ -202,6 +202,7 @@ function Service:_buildAssault(barricade, damageMultiplier)
     if type(base) ~= 'table' then return nil, 'MISSING_BOARD_ASSAULT_CONFIG' end
     local config = {}
     for key, value in pairs(base) do config[key] = value end
+    config.EntryLockSeconds = self.Catalog.Traversal.EntryLockSeconds
     config.DamagePerHit = base.DamagePerHit * damageMultiplier
     local assaultConfigs = {}
     for _, window in ipairs(barricade.List) do
@@ -341,7 +342,7 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         -- this frame are excluded: their death is consumed below, and a corpse
         -- must not land one last board hit.
         local contacts, contactError = Engine.CollectBoardContacts(run.Barricade, run.Actors,
-            run.Barricade.Assault, dying, run.Targeting)
+            run.Barricade.Assault, dying, run.Targeting, run.Vaults)
         if not contacts then
             run.Error = contactError
             stopWindowCombat(run)
@@ -354,12 +355,15 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
             Ready = function(pointId, enemyId)
                 return Engine.VaultReady(run.Actors[enemyId], run.Vaults[pointId])
             end,
-            Start = function(pointId, enemyId)
-                return Engine.StartVault(run.Actors[enemyId], run.Vaults[pointId])
+            Start = function(pointId, enemyId, landing)
+                return Engine.StartVault(run.Actors[enemyId], run.Vaults[pointId], landing)
             end,
-            Status = function(pointId, enemyId)
+            EntryCleared = function(pointId, enemyId)
+                return Engine.VaultEntryCleared(run.Actors[enemyId], run.Vaults[pointId])
+            end,
+            Status = function(pointId, enemyId, expired)
                 if dying[enemyId] then return "Interrupted" end
-                return Engine.VaultStatus(run.Actors[enemyId], run.Vaults[pointId])
+                return Engine.VaultStatus(run.Actors[enemyId], run.Vaults[pointId], expired)
             end,
             Stop = function(enemyId, landed)
                 Engine.StopVault(run.Actors[enemyId], landed)

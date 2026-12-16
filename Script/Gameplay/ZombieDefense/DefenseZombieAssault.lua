@@ -13,10 +13,12 @@ local function config(entry)
     positive(entry.AttackRange, 'INVALID_ASSAULT_RANGE')
     positive(entry.SwingInterval, 'INVALID_SWING_INTERVAL')
     positive(entry.ClimbSeconds, 'INVALID_CLIMB_SECONDS')
+    positive(entry.EntryLockSeconds, 'INVALID_ENTRY_LOCK_SECONDS')
+    assert(entry.EntryLockSeconds <= entry.ClimbSeconds, 'ENTRY_LOCK_EXCEEDS_CLIMB')
     positive(entry.MaxAttackers, 'INVALID_MAX_ATTACKERS', true)
     return {DamagePerHit = entry.DamagePerHit, AttackRange = entry.AttackRange,
         SwingInterval = entry.SwingInterval,
-        ClimbSeconds = entry.ClimbSeconds, MaxAttackers = entry.MaxAttackers}
+        ClimbSeconds = entry.ClimbSeconds, EntryLockSeconds = entry.EntryLockSeconds, MaxAttackers = entry.MaxAttackers}
 end
 
 -- configs: map of PointId -> assault profile, so two windows of different types
@@ -50,11 +52,19 @@ function Assault:_time(now)
     self.Time = now
 end
 
-function Assault:_dropClimb(barricade, pointId)
-    local climb = self.Climbs[pointId]
-    if not climb then return nil end
-    self.Climbs[pointId] = nil
-    if barricade.ById[pointId] then barricade:EndClimb(pointId, climb.EnemyId) end
+local function releaseEntrance(barricade, climb)
+    if not climb.EntryLocked then return end
+    climb.EntryLocked = false
+    barricade:EndClimb(climb.PointId, climb.EnemyId)
+end
+
+function Assault:_dropClimb(barricade, enemyId)
+    local climb = self.Climbs[enemyId]
+    if not climb then return end
+    self.Climbs[enemyId] = nil
+    releaseEntrance(barricade, climb)
+    local window = barricade.ById[climb.PointId]
+    window.CrossingCount = window.CrossingCount - 1
     return climb
 end
 
@@ -66,15 +76,19 @@ function Assault:Advance(barricade, contacts, now, vault)
     assert(type(contacts) == 'table', 'MISSING_CONTACTS')
     self:_time(now)
     local events, seen, ended, attacking = {}, {}, {}, {}
-    for pointId, climb in pairs(self.Climbs) do
-        local status = vault.Status(pointId, climb.EnemyId)
-        if status ~= "Moving" or now >= climb.EndsAt then
-            local landed = status == "Landed"
-            self:_dropClimb(barricade, pointId)
-            vault.Stop(climb.EnemyId, landed)
-            ended[pointId] = true
-            events[#events + 1] = {Kind = landed and "ClimbFinished" or "ClimbAbandoned",
-                PointId = pointId, EnemyId = climb.EnemyId}
+    for enemyId, climb in pairs(self.Climbs) do
+        local pointId = climb.PointId
+        local expired = now >= climb.EndsAt
+        local status = vault.Status(pointId, enemyId, expired)
+        if status ~= 'Moving' or expired then
+            local landed = status == 'Landed'
+            self:_dropClimb(barricade, enemyId)
+            vault.Stop(enemyId, landed)
+            ended[enemyId] = true
+            events[#events + 1] = {Kind = landed and 'ClimbFinished' or 'ClimbAbandoned',
+                PointId = pointId, EnemyId = enemyId}
+        elseif climb.EntryLocked and (now >= climb.ReleaseAt or vault.EntryCleared(pointId, enemyId)) then
+            releaseEntrance(barricade, climb)
         end
     end
     for _, contact in ipairs(contacts) do
@@ -99,14 +113,20 @@ function Assault:Advance(barricade, contacts, now, vault)
                 if swing.PointId == pointId then attacking[enemyId] = true end
             end
         else
-            if vault and not ended[pointId] and not self.Climbs[pointId] then
-                for _, enemyId in ipairs(contact.EnemyIds) do
-                    if vault.Ready(pointId, enemyId) then
+            if vault and #window.Climbers < window.Config.ClimbCapacity then
+                for _, enemyId in ipairs(contact.PassageIds or contact.EnemyIds) do
+                    local landing
+                    if not ended[enemyId] and not self.Climbs[enemyId] then
+                        landing = vault.Ready(pointId, enemyId)
+                    end
+                    if landing then
                         local ok, interrupted = barricade:BeginClimb(pointId, enemyId)
                         if ok then
-                            local started, reason = vault.Start(pointId, enemyId)
+                            local started, reason = vault.Start(pointId, enemyId, landing)
                             if started then
-                                self.Climbs[pointId] = {EnemyId = enemyId,
+                                window.CrossingCount = window.CrossingCount + 1
+                                self.Climbs[enemyId] = {PointId = pointId, EnemyId = enemyId,
+                                    EntryLocked = true, ReleaseAt = now + profile.EntryLockSeconds,
                                     EndsAt = now + profile.ClimbSeconds}
                                 events[#events + 1] = {Kind = "ClimbStarted", PointId = pointId,
                                     EnemyId = enemyId, Interrupted = interrupted}
@@ -135,17 +155,10 @@ end
 -- A dead climber must let go even while other enemies still stand at the window,
 -- otherwise the window stays occupied by a corpse until they all leave.
 function Assault:ReleaseEnemy(barricade, enemyId)
-    assert(type(barricade) == 'table', 'MISSING_BARRICADE')
-    local events = {}
     self.Swings[enemyId] = nil
-    for pointId, climb in pairs(self.Climbs) do
-        if climb.EnemyId == enemyId then
-            self.Climbs[pointId] = nil
-            if barricade.ById[pointId] then barricade:EndClimb(pointId, enemyId) end
-            events[#events + 1] = {Kind = 'ClimbAbandoned', PointId = pointId, EnemyId = enemyId}
-        end
-    end
-    return events
+    local climb = self:_dropClimb(barricade, enemyId)
+    if not climb then return {} end
+    return {{Kind = 'ClimbAbandoned', PointId = climb.PointId, EnemyId = enemyId}}
 end
 
 function Assault:CancelSwing(enemyId)
@@ -161,8 +174,8 @@ end
 
 function Assault:Snapshot()
     local climbs = {}
-    for pointId, climb in pairs(self.Climbs) do
-        climbs[#climbs + 1] = {PointId = pointId, EnemyId = climb.EnemyId, EndsAt = climb.EndsAt}
+    for enemyId, climb in pairs(self.Climbs) do
+        climbs[#climbs + 1] = {PointId = climb.PointId, EnemyId = enemyId, EndsAt = climb.EndsAt}
     end
     table.sort(climbs, function(a, b) return a.PointId < b.PointId end)
     return {Climbs = climbs, Climbing = #climbs}

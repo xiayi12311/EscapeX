@@ -1,6 +1,6 @@
 -- 集中配置防守地图、点位玩法和个人金币初值。
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseConfig')
-local targeting = {RepathSeconds = 0.6, WindowStopRadius = 5}
+local targeting = {RepathSeconds = 0.6, WindowStopRadius = 18}
 local Catalog = {
     Mode = Config,
     EncountersByMap = {ZombieTestMap = 'ZombieTest', UGCmap = 'DefenseMainTest'},
@@ -25,10 +25,13 @@ local Catalog = {
         Placement = {SearchRadius=400,Rings=3,SamplesPerRing=8,Radius=34,HalfHeight=88,
             Spacing=10,GroundClearance=3,QueryExtent={X=40,Y=40,Z=200},ObjectTypes={0,1,2,3,4,7,12}},
     }},
-    WindowQueue = {
-        WaitOffsets = {-110, -220, -330}, RetreatOffset = 110,
-        Clearance = 85, StopRadius = 15, ProjectionTolerance = 35, VerticalClearance = 140,
-        ProgressDistance = 15, StallSeconds = 4, RetrySeconds = 3,
+    -- 开口宽度以窗点实测值计算，搜索距离限制动作的横移与拉伸。
+    Traversal = {
+        EntryLockSeconds = 0.35, ApproachProjectionHeight = 48,
+        -- 动作姿态比站立胶囊窄。起跳范围包含贴近入口时的群体避让距离。
+        EntryApproachPadding = 28, EntryPoseHalfWidth = 24,
+        LandingProjectionTolerance = 25, LandingSpacing = 8, LandingSideMargin = 12,
+        LandingForwardOffsets = {0, 78},
     },
     BoardInstallCheckSeconds = 0.1,
     BoardAttackSkill = {
@@ -51,7 +54,7 @@ local Catalog = {
         },
     },
     BoardAssault = {
-        DamagePerHit = 40, AttackRange = 200, ClimbSeconds = 2.5, MaxAttackers = 2,
+        DamagePerHit = 40, AttackRange = 200, ClimbSeconds = 3.0, MaxAttackers = 2,
         SwingInterval = 1.6,
     },
     Targeting = {ZombieTest = targeting, DefenseMainTest = targeting},

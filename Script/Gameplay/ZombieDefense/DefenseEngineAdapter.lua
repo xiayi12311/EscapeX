@@ -1,7 +1,6 @@
 -- Engine boundary for combat, navigation and world contact.
 local Adapter = {}
 local bindings = setmetatable({}, {__mode = 'k'})
-local Queue
 
 local behaviorPauseReason = "ZombieDefenseNavigation"
 local vaultInterruptReason = 1 -- EPESkillDeActivateReason.Interrupt
@@ -22,7 +21,7 @@ local function setBehaviorPaused(actor, binding, paused)
 end
 
 local function validateVaultSite(window, point, name, profile, placement, geometry)
-    local dx, dy = point.X - geometry.Origin.X, point.Y - geometry.Origin.Y
+    local dx, dy = point.X - geometry.VaultCenter.X, point.Y - geometry.VaultCenter.Y
     if dx*dx + dy*dy < (geometry.GateExtent.X + placement.Radius)^2 then
         return 'WINDOW_' .. name .. '_TOO_CLOSE_TO_GATE: ' .. KismetSystemLibrary.GetPathName(window)
     end
@@ -49,7 +48,7 @@ local function validateVaultSite(window, point, name, profile, placement, geomet
     end
 end
 
-function Adapter.PrepareVaults(windows, placement)
+function Adapter.PrepareVaults(windows, placement, traversal)
     local geometry = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWindowGeometry')
     local result = {}
     for _, window in ipairs(windows) do
@@ -63,8 +62,9 @@ function Adapter.PrepareVaults(windows, placement)
             or validateVaultSite(window, points.Inside, 'LANDING', window, placement, points)
         if fault then return nil, fault end
         result[KismetSystemLibrary.GetPathName(window)] = {
-            Class = class, Slot = 'Skill.Slot.Slot0', Window = window, StartRadius = window.StartRadius,
+            Class = class, Slot = 'Skill.Slot.Slot0', Window = window, StartRadius = window.StartRadius + traversal.EntryApproachPadding,
             LandingRadius = window.LandingRadius, FootTolerance = window.FootTolerance, Yaw = points.Rotation.Yaw,
+            Geometry = points, Config = traversal, Placement = placement,
         }
     end
     return result
@@ -77,15 +77,83 @@ local function nearAnchor(actor, anchor, radius, footTolerance)
         and math.abs(bottom-anchor.Z) <= footTolerance
 end
 
+-- 返回窗坐标系下的进深和横向距离，用实际开口约束整个根运动路径。
+local function frameCoordinates(plan, at)
+    local angle = math.rad(plan.Yaw)
+    local dx, dy = at.X-plan.Geometry.VaultCenter.X, at.Y-plan.Geometry.VaultCenter.Y
+    return dx*math.cos(angle)+dy*math.sin(angle), -dx*math.sin(angle)+dy*math.cos(angle)
+end
+
+-- 使用导航、实际地面、胶囊净空与其他僵尸预约共同选择落点。
+local function reserveLanding(actor, binding, plan, sideLimit, radius, halfHeight)
+    local cfg, nominal = plan.Config, plan.Geometry.Inside
+    local angle = math.rad(plan.Yaw)
+    local x, y = math.cos(angle), math.sin(angle)
+    local tolerance = cfg.LandingProjectionTolerance
+    local sideOffsets = {0, -sideLimit, sideLimit}
+    for _, distance in ipairs(cfg.LandingForwardOffsets) do
+        for _, side in ipairs(sideOffsets) do
+            local candidate = {X=nominal.X+distance*x-side*y, Y=nominal.Y+distance*y+side*x, Z=nominal.Z}
+            local projected, ground = UGCNavigationSystem.ProjectPointToNavigation(actor, candidate,
+                {X=tolerance,Y=tolerance,Z=cfg.ApproachProjectionHeight})
+            if projected and (ground.X-candidate.X)^2+(ground.Y-candidate.Y)^2 <= tolerance^2 then
+                local depth, actualSide = frameCoordinates(plan, ground)
+                if depth >= plan.Geometry.GateExtent.X+radius and math.abs(actualSide) <= sideLimit+0.1 then
+                    local hits = {}
+                    local z = candidate.Z
+                    KismetSystemLibrary.LineTraceMultiForObjects(actor,
+                        {X=ground.X,Y=ground.Y,Z=z+plan.FootTolerance},
+                        {X=ground.X,Y=ground.Y,Z=z-plan.FootTolerance},
+                        {0}, false, {actor,plan.Window}, 0, hits, true,
+                        {R=1,G=0,B=0,A=1}, {R=0,G=1,B=0,A=1}, 0)
+                    local hit = hits[1]
+                    if hit and hit.ImpactNormal.Z >= actor.CharacterMovement:K2_GetWalkableFloorZ() then
+                        local foot = hit.ImpactPoint
+                        local center = {X=foot.X,Y=foot.Y,Z=foot.Z+halfHeight+plan.Placement.GroundClearance}
+                        local taken = KismetSystemLibrary.CapsuleOverlapActors(actor, center, radius, halfHeight,
+                            plan.Placement.ObjectTypes, nil, {actor,plan.Window}, {})
+                        if not taken then
+                            for other, state in pairs(bindings) do
+                                local reserved = state.Vault and state.Vault.Landing
+                                if other ~= actor and state.Context == binding.Context and reserved then
+                                    local delta = radius+reserved.Radius+cfg.LandingSpacing
+                                    if math.abs(center.Z-reserved.Center.Z) < halfHeight+reserved.HalfHeight
+                                        and (center.X-reserved.Center.X)^2+(center.Y-reserved.Center.Y)^2 < delta^2 then
+                                        taken = true
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                        if not taken then return {Foot=foot,Center=center,Radius=radius,HalfHeight=halfHeight} end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- 允许前方有其他怪物接近，只要求本怪站稳并落在窗洞可容纳的通行带内。
 function Adapter.VaultReady(actor, plan)
     local binding = bindings[actor]
-    return plan and binding and not binding.Vault and KismetSystemLibrary.IsValid(actor)
-        and UGCGenericCharacterSystem.IsAlive(actor)
-        and not boardAttackActive(binding)
-        and (not binding.QueueMember or (binding.QueueMember.Queue.LandingClear
-            and binding.QueueMember.Queue.LaunchClear))
-        and nearAnchor(actor, plan.Window.OutsideApproach:K2_GetComponentLocation(),
-            plan.StartRadius, plan.FootTolerance)
+    if not (plan and binding and not binding.Vault and KismetSystemLibrary.IsValid(actor)
+        and UGCGenericCharacterSystem.IsAlive(actor) and not boardAttackActive(binding)
+        and actor.CharacterMovement:IsMovingOnGround()
+        and nearAnchor(actor, plan.Geometry.Outside, plan.StartRadius, plan.FootTolerance)) then return end
+    local radius = actor.CapsuleComponent:GetScaledCapsuleRadius()
+    local halfHeight = actor.CapsuleComponent:GetScaledCapsuleHalfHeight()
+    local depth, side = frameCoordinates(plan, actor:K2_GetActorLocation())
+    local sideLimit = plan.Geometry.VaultHalfWidth-radius-plan.Config.LandingSideMargin
+    local entrySide = plan.Geometry.VaultHalfWidth-math.min(radius,plan.Config.EntryPoseHalfWidth)
+    if sideLimit <= 0 or math.abs(side) > entrySide or depth >= -plan.Geometry.GateExtent.X then return end
+    return reserveLanding(actor, binding, plan, sideLimit, radius, halfHeight)
+end
+
+-- 入口释放与动画结束独立，移过窗框后可以提前放行下一只。
+function Adapter.VaultEntryCleared(actor, plan)
+    if not KismetSystemLibrary.IsValid(actor) then return false end
+    local depth = frameCoordinates(plan, actor:K2_GetActorLocation())
+    return depth >= plan.Geometry.GateExtent.X + actor.CapsuleComponent:GetScaledCapsuleRadius()
 end
 
 function Adapter.PrepareBoardAttack(profile)
@@ -157,15 +225,25 @@ function Adapter.StopVault(actor, landed)
         cast.Skill:DeActivateSkill(landed and 0 or vaultInterruptReason)
     end
     UGCPersistEffectSystem.RemoveSkillInstance(actor, cast.Skill)
-    if binding.QueueMember then Queue.AfterVault(binding.QueueMember, landed) end
+    if UGCGenericCharacterSystem.IsAlive(actor) and KismetSystemLibrary.IsValid(cast.Capsule)
+        and cast.Capsule:GetCollisionEnabled() == ECollisionEnabled.NoCollision then
+        -- 中断恰好卡在窗框内时回到本次起跳位置，再恢复胶囊碰撞。
+        local depth = frameCoordinates(cast.Plan, actor:K2_GetActorLocation())
+        if not landed and math.abs(depth) < cast.Plan.Geometry.GateExtent.X then
+            if not actor:K2_SetActorLocation(cast.Entry, false, {}, true) then
+                ugcprint('[ZombieDefense] vault return failed: ' .. KismetSystemLibrary.GetPathName(actor))
+            end
+        end
+        cast.Capsule:SetCollisionEnabled(cast.Collision)
+    end
     binding.RepathAt = nil
     if not binding.Targeting and UGCGenericCharacterSystem.IsAlive(actor) then
         setBehaviorPaused(actor, binding, false)
     end
 end
 
-function Adapter.StartVault(actor, plan)
-    if not Adapter.VaultReady(actor, plan) then return false, "VAULT_NOT_READY" end
+function Adapter.StartVault(actor, plan, landing)
+    if not landing or not bindings[actor] or bindings[actor].Vault then return false, "VAULT_NOT_READY" end
     local controller = actor:GetController()
     if not KismetSystemLibrary.IsValid(controller) then return false, "VAULT_CONTROLLER_UNAVAILABLE" end
     local skill = UGCPersistEffectSystem.AddSkillByClass(actor, plan.Class, -1, plan.Slot)
@@ -179,14 +257,15 @@ function Adapter.StartVault(actor, plan)
     controller:StopMovement()
     controller:K2_ClearFocus()
     actor.CharacterMovement:StopMovementImmediately()
-    bindings[actor].Vault = {Skill = skill}
+    local capsule = actor.CapsuleComponent
+    bindings[actor].Vault = {Skill=skill, Landing=landing, Plan=plan, Entry=actor:K2_GetActorLocation(),
+        Capsule=capsule, Collision=capsule:GetCollisionEnabled()}
     local facing = {Pitch=0, Yaw=plan.Yaw, Roll=0}
     controller:SetControlRotation(facing)
     if actor:K2_SetActorRotation(facing, false) then
-        -- 窗点标的是脚底，根运动的目标是僵尸胶囊中心。
-        local foot = plan.Window.InsideLanding:K2_GetComponentLocation()
-        local center = {X = foot.X, Y = foot.Y, Z = foot.Z + actor.CapsuleComponent:GetScaledCapsuleHalfHeight()}
-        skill:SetSelectTransform(KismetMathLibrary.MakeTransform(center, facing, {X=1, Y=1, Z=1}))
+        -- 站立胶囊比翻越姿态高，仅动作期间关闭本怪的移动碰撞。
+        capsule:SetCollisionEnabled(ECollisionEnabled.NoCollision)
+        skill:SetSelectTransform(KismetMathLibrary.MakeTransform(landing.Center, facing, {X=1, Y=1, Z=1}))
         skill:ActivateSkill()
         if skill:IsActivating() then return true end
     end
@@ -194,19 +273,34 @@ function Adapter.StartVault(actor, plan)
     return false, "VAULT_ACTIVATION_FAILED"
 end
 
-function Adapter.VaultStatus(actor, plan)
+-- 已启动的翻越结束或超时时，优先使用预约落点，再搜索窗内附近的可站立位置。
+function Adapter.VaultStatus(actor, plan, expired)
     local binding = bindings[actor]
     local cast = binding and binding.Vault
     if not cast or not KismetSystemLibrary.IsValid(actor) or not UGCGenericCharacterSystem.IsAlive(actor) then
-        return "Interrupted"
+        return 'Interrupted'
     end
-    -- 进入落点容差后仍让落地动作播完。
-    if cast.Skill:IsActivating() then return "Moving" end
-    if nearAnchor(actor, plan.Window.InsideLanding:K2_GetComponentLocation(), plan.LandingRadius,
-        plan.FootTolerance) then return "Landed" end
-    return "Interrupted"
-end
+    local playing = cast.Skill:IsActivating()
+    if playing and not expired then return 'Moving' end
+    if nearAnchor(actor, cast.Landing.Foot, plan.LandingRadius, plan.FootTolerance) then
+        return 'Landed'
+    end
 
+    local landing = cast.Landing
+    if KismetSystemLibrary.CapsuleOverlapActors(actor, landing.Center, landing.Radius, landing.HalfHeight,
+        plan.Placement.ObjectTypes, nil, {actor,plan.Window}, {}) then
+        local sideLimit = plan.Geometry.VaultHalfWidth-landing.Radius-plan.Config.LandingSideMargin
+        landing = reserveLanding(actor, binding, plan, sideLimit, landing.Radius, landing.HalfHeight)
+    end
+    if not landing then return 'Interrupted' end
+    if playing then cast.Skill:DeActivateSkill(vaultInterruptReason) end
+    if not actor:K2_SetActorLocation(landing.Center, false, {}, true) then
+        ugcprint('[ZombieDefense] vault landing teleport failed: ' .. KismetSystemLibrary.GetPathName(actor))
+        return 'Interrupted'
+    end
+    cast.Landing = landing
+    return 'Landed'
+end
 
 function Adapter.ValidateContext(context)
     assert(context and KismetSystemLibrary.IsValid(context), 'INVALID_WORLD_CONTEXT')
@@ -413,7 +507,7 @@ local function windowGeometry(actor, pointId)
     return {Outside = outside, Board = board, Exterior = exterior}
 end
 
-function Adapter.PrepareTargeting(windows, config, queueConfig)
+function Adapter.PrepareTargeting(windows, config, vaults)
     if type(config) ~= 'table' or type(config.RepathSeconds) ~= 'number'
         or not (config.RepathSeconds > 0 and config.RepathSeconds < math.huge)
         or type(config.WindowStopRadius) ~= 'number'
@@ -425,24 +519,15 @@ function Adapter.PrepareTargeting(windows, config, queueConfig)
     if not navigation or not navigation.GetPathLength then
         return nil, 'ZOMBIE_NAV_QUERY_UNAVAILABLE'
     end
-    local entries, queues = {}, {}
+    local entries = {}
     for _, actor in ipairs(windows) do
         local pointId = KismetSystemLibrary.GetPathName(actor)
         local geometry, reason = windowGeometry(actor, pointId)
         if not geometry then return nil, reason end
-        local queue
-        if actor.QueueEnabled then
-            if not queueConfig then return nil, 'MISSING_WINDOW_QUEUE_CONFIG: ' .. pointId end
-            Queue = Queue or UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWindowQueue')
-            local detail
-            queue, detail = Queue.Prepare(actor, geometry, queueConfig, pointId)
-            if not queue then return nil, 'INVALID_WINDOW_QUEUE: ' .. pointId .. ' ' .. detail end
-            queues[pointId] = queue
-        end
-        entries[#entries + 1] = {PointId = pointId, Window = geometry, Actor = actor, Queue = queue}
+        entries[#entries + 1] = {PointId=pointId, Window=geometry, Actor=actor, Vault=vaults[pointId]}
     end
-    return {PathLength = navigation.GetPathLength, Windows = entries, RepathSeconds = config.RepathSeconds,
-        WindowStopRadius = config.WindowStopRadius, Queues = queues}
+    return {PathLength=navigation.GetPathLength, Windows=entries, RepathSeconds=config.RepathSeconds,
+        WindowStopRadius=config.WindowStopRadius}
 end
 
 local GMState = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMPlayerState')
@@ -469,6 +554,9 @@ local function applyTarget(actor, binding, target, controller, stopRadius)
     local player = target and target.Player
     local pointId = target and target.PointId
     local destination = pointId and target.Destination
+    local previous = binding.Destination
+    if previous and destination and (previous.X-destination.X)^2+(previous.Y-destination.Y)^2
+        +(previous.Z-destination.Z)^2 <= 1 then destination = previous end
     local changed = not binding.Targeting or binding.Player ~= player or binding.PointId ~= pointId
         or binding.Destination ~= destination
     binding.Targeting = true
@@ -485,7 +573,7 @@ local function applyTarget(actor, binding, target, controller, stopRadius)
     if pointId and not boardAttackActive(binding) and (changed or controller:GetMoveStatus() == 0) then
         local from = actor:GetNavAgentLocation()
         local dx,dy = from.X-destination.X,from.Y-destination.Y
-        if target.Queue and dx*dx+dy*dy <= stopRadius^2 then return end
+        if dx*dx+dy*dy <= stopRadius^2 then return end
         controller:MoveToLocation(destination, stopRadius, false, true, false, false,
             controller.DefaultNavigationFilterClass, false, false)
     end
@@ -495,20 +583,7 @@ function Adapter.UpdateTargeting(plan, actors, dying, now, barricade, vaults)
     local players, keys = livingPlayers()
     local ids = {}
     for id in pairs(actors) do ids[#ids+1] = id end
-    if next(plan.Queues) then
-        local positions = {}
-        for id, actor in pairs(actors) do
-            if bindings[actor] and not dying[id] and KismetSystemLibrary.IsValid(actor)
-                and UGCGenericCharacterSystem.IsAlive(actor) then
-                positions[actor] = actor:GetNavAgentLocation()
-            end
-        end
-        for _, pawn in pairs(players) do positions[pawn] = pawn:GetNavAgentLocation() end
-        for id, queue in pairs(plan.Queues) do
-            Queue.Update(queue, positions, now, vaults[id].StartRadius, not barricade:IsPassable(id))
-        end
-        table.sort(ids)
-    end
+    table.sort(ids)
     for _, enemyId in ipairs(ids) do
         local actor = actors[enemyId]
         local binding = bindings[actor]
@@ -521,11 +596,8 @@ function Adapter.UpdateTargeting(plan, actors, dying, now, barricade, vaults)
                 local from = actor:GetNavAgentLocation()
                 local filter = controller.DefaultNavigationFilterClass
                 local target, shortest, previous = nil, math.huge, false
-                local function consider(to, player, key, pointId, queue, slot)
+                local function consider(to, player, key, pointId)
                     local result, length = plan.PathLength(controller, from, to, -1, nil, filter)
-                    if result == pathSuccess and queue and slot ~= queue then
-                        result, length = plan.PathLength(controller, from, queue.Start, -1, nil, filter)
-                    end
                     -- Recast can fill the length for a partial route while returning Fail.
                     if result ~= pathSuccess then return end
                     if type(length) ~= 'number' or not (length >= 0 and length < math.huge) then
@@ -534,36 +606,23 @@ function Adapter.UpdateTargeting(plan, actors, dying, now, barricade, vaults)
                     local current = player and binding.Player == player or pointId and binding.PointId == pointId
                     if length < shortest or (length == shortest and current and not previous) then
                         shortest, previous = length, current
-                        target = {Player = player, PlayerKey = key, PointId = pointId, Destination = to,
-                            Queue=queue, Slot=slot}
+                        target = {Player = player, PlayerKey = key, PointId = pointId, Destination = to}
                     end
                 end
-                if not binding.QueueMember then
-                    for _, key in ipairs(keys) do
-                        local player = players[key]
-                        local err = consider(player:GetNavAgentLocation(), player, key)
+                for _, key in ipairs(keys) do
+                    local player = players[key]
+                    local err = consider(player:GetNavAgentLocation(), player, key)
+                    if err then return false, err end
+                end
+                for _, entry in ipairs(plan.Windows) do
+                    if entry.Actor.Enabled and entry.Window.Exterior(from) then
+                        local clear = barricade:IsPassable(entry.PointId)
+                        local goal = clear and entry.Vault.Geometry.Outside or entry.Window.Outside
+                        local err = consider(goal, nil, nil, entry.PointId)
                         if err then return false, err end
                     end
-                    for _, entry in ipairs(plan.Windows) do
-                        if entry.Actor.Enabled and entry.Window.Exterior(from) then
-                            local queue = entry.Queue
-                            local slot = queue and Queue.Offer(queue, binding, now, not barricade:IsPassable(entry.PointId))
-                            if not queue or slot then
-                                local goal = slot and slot.Goal or entry.Window.Outside
-                                local err = consider(goal, nil, nil, entry.PointId, queue, slot)
-                                if err then return false, err end
-                            end
-                        end
-                    end
-                    if target and target.Queue then Queue.Assign(target.Queue, target.Slot, actor, binding) end
                 end
-                local member = binding.QueueMember
-                local radius = plan.WindowStopRadius
-                if member then
-                    target = {PointId=member.Queue.Id, Destination=Queue.Destination(member), Queue=member.Queue}
-                    if member.Slot or member.Withdrawing then radius = member.Queue.Config.StopRadius end
-                end
-                applyTarget(actor, binding, target, controller, radius)
+                applyTarget(actor, binding, target, controller, plan.WindowStopRadius)
                 binding.RepathAt = now + plan.RepathSeconds
             end
         end
@@ -592,7 +651,7 @@ function Adapter.HasBoardImpactContact(enemy, window, board, range)
         and clearBoardContact(enemy, window, at, target)
 end
 
-function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeting)
+function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeting, vaults)
     assert(type(barricade) == 'table', 'MISSING_BARRICADE')
     assert(type(actors) == 'table', 'MISSING_ACTORS')
     assert(type(assault) == 'table', 'MISSING_ASSAULT')
@@ -604,23 +663,26 @@ function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeti
         local geometry, reason = windowGeometry(actor, window.PointId)
         if not geometry then return nil, reason end
         local outside = geometry.Outside
-        local queue = targeting and targeting.Queues[window.PointId]
+        local passable = #window.Boards == 0
+        local vaultPlan = vaults and vaults[window.PointId]
         local found = {}
         for enemyId, actor in pairs(actors) do
             -- A zombie already queued as dead this frame is a corpse even if
             -- the engine still reports it alive, so it gets no last hit.
             local binding = bindings[actor]
             if not skip[enemyId] and (not targeting or binding and not binding.Vault
-                and binding.PointId == window.PointId) and (not queue
-                or queue.Lead and queue.Lead.Actor == actor and not queue.Lead.Withdrawing)
+                and binding.PointId == window.PointId)
                 and KismetSystemLibrary.IsValid(actor)
                 and UGCGenericCharacterSystem.IsAlive(actor) then
                 local at = actor:K2_GetActorLocation()
-                if at and geometry.Exterior(at)
-                    and (outside.X-at.X)^2 + (outside.Y-at.Y)^2
-                        + (outside.Z-at.Z)^2 <= range^2
-                    and clearBoardContact(actor, window.Actor, at, geometry.Board) then
-                    found[#found + 1] = enemyId
+                if at and geometry.Exterior(at) then
+                    if passable and vaultPlan and nearAnchor(actor,vaultPlan.Geometry.Outside,
+                            vaultPlan.StartRadius,vaultPlan.FootTolerance)
+                        or not passable and (outside.X-at.X)^2+(outside.Y-at.Y)^2
+                            +(outside.Z-at.Z)^2 <= range^2
+                            and clearBoardContact(actor, window.Actor, at, geometry.Board) then
+                        found[#found + 1] = enemyId
+                    end
                 end
             end
         end

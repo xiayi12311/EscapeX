@@ -1,8 +1,8 @@
 local Geometry = {}
 local positiveFields = {'VaultDistance', 'OutsideDistance', 'BoardWidth', 'SlotSpacing',
     'GateHalfDepth', 'GateHalfHeight', 'QueryHalfDepth', 'QueryHalfWidth', 'QueryHalfHeight',
-    'StartRadius', 'LandingRadius', 'FootTolerance', 'NavProjectionHeight'}
-local offsetFields = {'FloorBelow', 'OutsideFloorOffset', 'InsideFloorOffset', 'BoardHeightOffset',
+    'VaultOpeningWidth', 'StartRadius', 'LandingRadius', 'FootTolerance', 'NavProjectionHeight'}
+local offsetFields = {'VaultFrameDepthOffset', 'VaultFrameSideOffset', 'FloorBelow', 'OutsideFloorOffset', 'InsideFloorOffset', 'BoardHeightOffset',
     'InteractionDepthOffset', 'InteractIn', 'GateUp', 'QueryIn'}
 
 local function finite(value)
@@ -38,10 +38,17 @@ function Geometry.Build(window)
     local function point(forward, z)
         return extent(origin.X + forward*x, origin.Y + forward*y, origin.Z + z)
     end
+    local function passage(forward, z)
+        local p = point(forward,z)
+        p.X, p.Y = p.X-y*window.VaultFrameSideOffset, p.Y+x*window.VaultFrameSideOffset
+        return p
+    end
     return {
+        VaultCenter = passage(window.VaultFrameDepthOffset,0),
+        VaultHalfWidth = window.VaultOpeningWidth/2,
         Origin = origin, Rotation = {Pitch = 0, Yaw = rotation.Yaw, Roll = 0},
-        Outside = point(-distance, outsideFloor - window.FloorBelow),
-        Inside = point(window.VaultDistance-distance, insideFloor - window.FloorBelow),
+        Outside = passage(-distance, outsideFloor - window.FloorBelow),
+        Inside = passage(window.VaultDistance-distance, insideFloor - window.FloorBelow),
         Board = point(0, boardHeight), Interaction = point(window.InteractIn + interactionOffset, 0),
         Gate = point(0, boardHeight + window.GateUp),
         GateExtent = extent(window.GateHalfDepth, window.BoardWidth/2, window.GateHalfHeight),
