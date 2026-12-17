@@ -68,11 +68,17 @@ local function nearbyShop(c, pawn)
     return best
 end
 
+-- 背包和常驻商店打开时让出屏幕及交互键，避免高层级购买面板截获输入。
+local function modalOpen(c)
+    local backpack = c.pc.BackPackPanelInstance
+    return ShopView.IsOpen() or (valid(backpack) and backpack:IsVisible())
+end
+
 -- 展示购买只从右侧按钮发送。价格、余额和发货由服务器重新读取。
 local function buyDisplay(c)
     local point = c.target
     local pawn = UGCGameSystem.GetLocalPlayerPawn()
-    if current ~= c or ShopView.IsOpen() or c.displayPending or not c.displayRow or not valid(point)
+    if current ~= c or modalOpen(c) or c.displayPending or not c.displayRow or not valid(point)
         or not Display.InRange(point,pawn) or point.RemainingSales < -1 or point.RemainingSales == 0 then return end
     local request = (c.pc.DisplayCommoditySequence or 0) + 1
     c.pc.DisplayCommoditySequence = request
@@ -96,9 +102,14 @@ local function updateDisplay(c, pawn)
                 return
             end
             if not valid(widget) then ugcprint('[DisplayCommodity] purchase widget unavailable'); return end
+            UGCWidgetUtility.AddToSlot(widget, Display.MainUISlot, Display.SlotZOrder)
+            if not UGCWidgetUtility.IsWidgetAddedToSlot(widget) then
+                ugcprint('[DisplayCommodity] purchase widget could not mount in '..Display.MainUISlot)
+                UGCWidgetUtility.DestroyWidget(widget)
+                return
+            end
             c.displayWidget = widget
             widget:SetVisibility(ESlateVisibility.Collapsed)
-            widget:AddToViewport(21)
             widget.BuyHandler = function() buyDisplay(c) end
         end)
         return
@@ -133,7 +144,7 @@ end
 function M.Update()
     local c = current
     if not c or not valid(c.widget) then return end
-    if ShopView.IsOpen() then
+    if modalOpen(c) then
         c.widget:SetVisibility(ESlateVisibility.Collapsed)
         if valid(c.displayWidget) then c.displayWidget:SetDisplayActive(false) end
         return
@@ -257,6 +268,9 @@ function M.End(pc)
     if c.shopTimer then UGCTimerUtility.RemoveLuaTimer(c.shopTimer) end
     if c.timer then UGCTimerUtility.RemoveLuaTimer(c.timer) end
     if valid(c.widget) then UGCWidgetUtility.DestroyWidget(c.widget) end
-    if valid(c.displayWidget) then UGCWidgetUtility.DestroyWidget(c.displayWidget) end
+    if valid(c.displayWidget) then
+        UGCWidgetUtility.RemoveFromSlot(c.displayWidget)
+        UGCWidgetUtility.DestroyWidget(c.displayWidget)
+    end
 end
 return M

@@ -4,8 +4,11 @@ local HUD = {}
 local session
 local PanelPath = 'Asset/UI/Backpack/WBP_BackPackPanel.WBP_BackPackPanel_C'
 local BarPath = 'Asset/Blueprint/AI_PatientMonster/WBP_HospitalPropBar.WBP_HospitalPropBar_C'
+-- 原生 PistolMode 的内部图层会在手枪状态切换时重新显示。
+local NativePistolPath = '/Game/BluePrints/ControlInput/PistolMode.PistolMode_C'
 local NativePanelPaths = {
     '/Game/BluePrints/ControlInput/SwitchWeaponSlot_Mode2.SwitchWeaponSlot_Mode2_C',
+    NativePistolPath,
     '/Game/BluePrints/PC_Ver/UIBP/PC_Ver_LeftMenu_UIBP.PC_Ver_LeftMenu_UIBP_C',
     -- 消耗品由项目背包使用，避免 PC 原生消耗品轮盘盖住准星。
     '/Game/BluePrints/PC_Ver/UIBP/Expression/PCVer_ConsumeList_UIBP.PCVer_ConsumeList_UIBP_C',
@@ -64,12 +67,34 @@ local function hideNativePanels(c)
         end
     end
     c.hidden = setmetatable({}, {__mode='k'})
-    -- 每个实例只添加一层，离局时按实例还原。
+    c.pistolVisibility = setmetatable({}, {__mode='k'})
+    local pistolClass = UE.LoadClass(NativePistolPath)
+
+    -- 引擎在进入手枪状态时直接显示原生栏的子控件。这里约束根显示和两条绘制分支，
+    -- 使装备动画及原生刷新不能把它盖回项目快捷栏。
+    local function hidePistol(widget)
+        for _, name in ipairs({'WidgetSwitcher_0', 'CanvasPanel_1'}) do
+            local child = widget:GetWidgetFromName(name)
+            if valid(child) then
+                if c.pistolVisibility[child] == nil then c.pistolVisibility[child] = child:GetVisibility() end
+                if child:GetVisibility() ~= ESlateVisibility.Collapsed then
+                    child:SetVisibility(ESlateVisibility.Collapsed)
+                end
+            end
+        end
+        if widget:GetVisibility() ~= ESlateVisibility.Collapsed then
+            widget:SetVisibility(ESlateVisibility.Collapsed)
+        end
+    end
+
+    -- 通用隐藏层只入栈一次。手枪栏还需要克制引擎后续的直接显隐刷新。
     local function hide(widget)
-        if valid(widget) and not c.hidden[widget] then
+        if not valid(widget) then return end
+        if not c.hidden[widget] then
             c.hidden[widget] = true
             UGCWidgetUtility.HideWidget(widget)
         end
+        if valid(pistolClass) and UGCObjectUtility.IsA(widget, pistolClass) then hidePistol(widget) end
     end
     -- 扫描进局时已存在的控件和未触发创建事件的控件。
     local function discover()
@@ -131,6 +156,9 @@ function HUD.End(pc)
     if valid(c.center) then
         c.center.UAEUserWidgetCreated:Remove(c.onNativeWidget, c.pc)
         c.center.OnShowOrHideWidgetDelegate:Remove(c.onNativeWidget, c.pc)
+    end
+    for child, visibility in pairs(c.pistolVisibility or {}) do
+        if valid(child) then child:SetVisibility(visibility) end
     end
     for widget in pairs(c.hidden) do
         if valid(widget) then UGCWidgetUtility.ShowWidget(widget) end

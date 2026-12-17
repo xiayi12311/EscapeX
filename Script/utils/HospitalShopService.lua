@@ -17,6 +17,19 @@ local function IsInteger(Value, Minimum)
         and Value >= Minimum and Value == math.floor(Value)
 end
 
+-- 将账本余额写入玩家状态，供该玩家的常驻 HUD 读取。
+local function PublishFunds(State, Funds)
+    if not Valid(State) or State.SchoolGold == Funds then return end
+    State.SchoolGold = Funds
+    State:ForceNetUpdate()
+end
+
+-- 在权威账本扣款、加奖或退款，并同步显示用余额。
+local function ChangeFunds(Key, Record, Delta)
+    Record.Funds = Record.Funds + Delta
+    PublishFunds(UGCGameSystem.GetPlayerStateByPlayerKey(Key), Record.Funds)
+end
+
 -- 取得玩家本局唯一的金币账本。防守重启与商店切换均不会重新发放初始金币。
 local function PlayerRecord(GM, Key)
     GM.ShopPlayers = GM.ShopPlayers or {}
@@ -28,6 +41,12 @@ local function PlayerRecord(GM, Key)
     return Record
 end
 
+-- 玩家登录或玩家状态就绪时重发账本余额，重连延用本局记录。
+function HospitalShopService.SyncSchoolFunds(GM, Key, State)
+    if not (Valid(GM) and GM:HasAuthority() and IsInteger(Key, 0) and Valid(State)) then return end
+    PublishFunds(State, PlayerRecord(GM, Key).Funds)
+end
+
 -- 检查或扣除常驻金币。封窗与常驻商店、展示点共享同一笔个人余额。
 -- 只有板槽已通过最终校验时才传 Spend=true，期间无需打开商店。
 function HospitalShopService.UseSchoolFunds(GM, Key, Cost, Spend)
@@ -37,7 +56,7 @@ function HospitalShopService.UseSchoolFunds(GM, Key, Cost, Spend)
     if Record.bBusy then return false, 'FUNDS_BUSY' end
     if Record.Fault then return false, 'FUNDS_UNAVAILABLE' end
     if Record.Funds < Cost then return false, 'INSUFFICIENT_FUNDS' end
-    if Spend then Record.Funds = Record.Funds - Cost end
+    if Spend then ChangeFunds(Key, Record, -Cost) end
     return true
 end
 
@@ -46,7 +65,7 @@ function HospitalShopService.CreditSchoolFunds(GM, Key, Amount)
     assert(Valid(GM) and GM:HasAuthority() and IsInteger(Key, 0), 'INVALID_SCHOOL_FUNDS_OWNER')
     assert(IsInteger(Amount, 1), 'INVALID_SCHOOL_FUNDS_CREDIT')
     local Record = PlayerRecord(GM, Key)
-    Record.Funds = Record.Funds + Amount
+    ChangeFunds(Key, Record, Amount)
 end
 
 local function EnsureRound(PC)
@@ -256,6 +275,7 @@ end
 local function GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
     local Cost = Pawn.EscapeXGMUnlimitedShop == true and 0 or Data.Price
     if Record.Funds < Cost then return "金币不足" end
+    local Key = UGCGameSystem.GetPlayerKeyByPlayerController(PC)
     local Before = Delivery.Snapshot(Pawn, Plan)
     local Transaction = { CommodityID = Data.CommodityID, Price = Cost, RequestID = RequestID,
         DeliveryPlan = Delivery.Copy(Plan), Before = Before }
@@ -263,7 +283,7 @@ local function GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
         Record.Fault = Fault
         if PC.HospitalShopPlayerRecord == Record then PC.HospitalShopTransactionFault = Fault end
     end
-    Record.Funds = Record.Funds - Cost
+    ChangeFunds(Key, Record, -Cost)
     SetFault(Transaction)
     local Fulfillment = Plan.InitialClip ~= nil and DisplayLoadout or Delivery
     local AddedOK, Added = pcall(Fulfillment.Give, Pawn, Plan, Transaction)
@@ -273,7 +293,7 @@ local function GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
     end
     local Restored, Error = pcall(Fulfillment.Rollback, Pawn, Before, Transaction)
     if Restored then
-        Record.Funds = Record.Funds + Cost
+        ChangeFunds(Key, Record, Cost)
         SetFault(nil)
         ugcprint("[HospitalShop] delivery failed and refunded id=" .. tostring(Data.CommodityID) .. " result=" .. tostring(Added))
         return "物品未完整发放，已退款，请检查背包空间或商品配置"
@@ -382,7 +402,7 @@ function HospitalShopService.Refresh(PC, RequestID, RoundID, Day, OfferVersion)
         if Record.Funds < Cost then return "金币不足" end
         local IDs, Offers = BuildOffers(Manager.Offers, Pool, Daily.IDs, Context)
         if RandomShop.SameSet(IDs, Daily.IDs) then return "暂无可替换的特供商品" end
-        Record.Funds = Record.Funds - Cost
+        ChangeFunds(UGCGameSystem.GetPlayerKeyByPlayerController(PC), Record, -Cost)
         SetTransactionFault(PC, { Action = "Refresh", Price = Cost, RequestID = RequestID })
         Daily.IDs = IDs
         Daily.Offers = Offers

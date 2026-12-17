@@ -2,7 +2,9 @@
 --Edit Below--
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryConfig')
 local Weapons = UGCGameSystem.UGCRequire('Script.utils.HospitalWeaponBar')
+local Catalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 local State = {
+    SchoolGold = Catalog.StartingGold,
     MaxBackpackCount = Config.BackpackCells,
     MaxPropBarCount = Config.PropBarCells,
     CurrentHeldItemID = -1,
@@ -15,13 +17,18 @@ local function ensureInventoryDelegates(self)
     self.HospitalHandUpdateDelegate = self.HospitalHandUpdateDelegate or UGCDelegateUtility.CreateLuaDelegate()
 end
 
+-- 玩家状态可用时重发已有余额，补足登录事件早于状态注册的情况。
 function State:ReceiveBeginPlay()
     ensureInventoryDelegates(self)
     State.SuperClass.ReceiveBeginPlay(self)
+    if self:HasAuthority() then
+        UGCGameSystem.UGCRequire('Script.utils.HospitalShopService').SyncSchoolFunds(
+            UGCGameSystem.GetGameMode(), UGCGameSystem.GetPlayerKeyByPlayerState(self), self)
+    end
 end
 
 function State:GetReplicatedProperties()
-    return 'MaxBackpackCount', 'MaxPropBarCount', 'CurrentHeldItemID', 'HospitalHandSelection'
+    return 'MaxBackpackCount', 'MaxPropBarCount', 'CurrentHeldItemID', 'HospitalHandSelection', 'SchoolGold'
 end
 
 function State:OnRep_MaxBackpackCount()

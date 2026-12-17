@@ -157,6 +157,22 @@ function HUD.SetStage(pc, key, stage, immediate)
     if immediate and view.controls then updateStage(view,UGCGameSystem.GetTimeSeconds(pc)) end
 end
 
+-- 应用账户显示。余额为 nil 时折叠控件，零余额仍正常显示。
+local function updateGold(view)
+    local controls=view.controls
+    if not controls then return end
+    if view.gold~=nil then controls.GoldBalance:SetText('金币  '..tostring(view.gold)) end
+    controls.GoldPanel:SetVisibility(view.gold~=nil and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+end
+
+-- 更新本地玩家的复制余额。异步创建 HUD 时会应用缓存的最后一个值。
+function HUD.SetGold(pc, gold)
+    local view=viewFor(pc)
+    if not view or view.gold==gold then return end
+    view.gold=gold
+    updateGold(view)
+end
+
 -- 创建一条无边框的物品 UMG。异步图标只更新仍在队列里的当前行。
 local function addItem(view, entry, now)
     local row=UserWidget.NewWidgetObjectBP(view.pc,view.itemClass)
@@ -237,7 +253,8 @@ function HUD.Begin(pc)
         widget:AddToViewport(Config.Layer)
         local w={}
         for _, name in ipairs({'PanelLayout','Title','CountText','CountText_Wrapper','ProgressHint','StageProgress',
-            'CompletionPanel','CompletionTitle','CompletionBody','TextNotice','TextNoticeLabel','ItemNotices','ItemSpacing'}) do
+            'CompletionPanel','CompletionTitle','CompletionBody','TextNotice','TextNoticeLabel','ItemNotices','ItemSpacing',
+            'GoldPanel','GoldBalance'}) do
             w[name]=widget:GetWidgetFromName(name)
             if not valid(w[name]) then
                 ugcprint('[GlobalHUD] Missing required widget '..name)
@@ -248,6 +265,7 @@ function HUD.Begin(pc)
         -- 部分 HUD 皮肤移除了计数分隔线，保留该装饰的皮肤才需要控制它的显隐。
         w.HeaderDivider=widget:GetWidgetFromName('HeaderDivider')
         view.controls=w
+        updateGold(view)
         local fill=w.StageProgress.FillColorAndOpacity
         view.defaultFill={R=fill.R,G=fill.G,B=fill.B,A=fill.A}
         view.important.Panel,view.important.Title,view.important.Body=w.CompletionPanel,w.CompletionTitle,w.CompletionBody

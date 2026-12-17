@@ -146,7 +146,7 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     local targetConfig = self.Catalog.Targeting and self.Catalog.Targeting[encounterId]
     if targetConfig then
         local targetError
-        targeting, targetError = Engine.PrepareTargeting(windows, targetConfig, vaults)
+        targeting, targetError = Engine.PrepareTargeting(windows, targetConfig, vaults, self.Catalog.BoardAssault)
         if not targeting then return false, targetError end
         for _, window in ipairs(windows) do
             local pointId = KismetSystemLibrary.GetPathName(window)

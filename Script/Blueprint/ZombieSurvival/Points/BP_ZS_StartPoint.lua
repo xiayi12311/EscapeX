@@ -24,18 +24,23 @@ function Point:OnRep_DefenseStarted()
     self:OnRep_DefenseHUDState()
 end
 
--- 读取 WBP 中设定的填充尺寸。进度只改变填充宽度，轨道和圆角样式由 WBP 管理。
+-- 直接更新原生进度控件，避免世界空间画布插槽尺寸受运行时适配影响。
 function Point:RefreshChargeDisplay()
-    if KismetSystemLibrary.IsDedicatedServer(self) then return end
-    local widget = self.ChargeDisplay:GetUserWidgetObject()
-    if not widget then return end
-    local fill = widget:GetWidgetFromName('ChargeFill')
-    if not self.ChargeFillSize then self.ChargeFillSize = fill.Slot:GetSize() end
+    local display = self.ChargeDisplay
+    if KismetSystemLibrary.IsDedicatedServer(self) or not UE.IsValid(display) then return end
+    local widget = display:GetUserWidgetObject()
+    if not UE.IsValid(widget) then return end
     local state = self.DefenseHUDState
-    local fraction = state and state.Phase ~= 'Failed' and state.Percent or 0
-    local width = self.ChargeFillSize.X * math.max(0, math.min(1, fraction))
-    fill.Slot:SetSize({X = width, Y = self.ChargeFillSize.Y})
-    fill:SetVisibility(width > 0 and ESlateVisibility.HitTestInvisible or ESlateVisibility.Hidden)
+    local percent = state and state.Phase ~= 'Failed' and state.Percent or 0
+    percent = math.max(0, math.min(1, percent))
+    if self.ChargeWidget == widget and self.ChargePercent == percent then return end
+    if self.ChargeWidget ~= widget then
+        self.ChargeProgress = assert(widget:GetWidgetFromName('ChargeProgress'), '[ZombieDefense] 缺少 ChargeProgress')
+        self.ChargeWidget = widget
+    end
+    self.ChargeProgress:SetPercent(percent)
+    display:RequestRedraw()
+    self.ChargePercent = percent
 end
 
 -- 在拥有画面的端应用已同步的装置信息。组件自带模型和粒子资产，迟加入也能恢复。
@@ -45,9 +50,12 @@ function Point:OnRep_DefenseRewardState()
     local showing = keys ~= nil and #keys > 0
     if self.RewardVisible == showing then return end
     self.RewardVisible = showing
-    self.FlamethrowerDisplay:SetVisibility(showing, false)
-    self.RewardLight:SetVisibility(showing, false)
-    if showing then self.RewardLight:Activate(true) else self.RewardLight:Deactivate() end
+    local model, light = self.FlamethrowerDisplay, self.RewardLight
+    if UE.IsValid(model) then model:SetVisibility(showing, false) end
+    if UE.IsValid(light) then
+        light:SetVisibility(showing, false)
+        if showing then light:Activate(true) else light:Deactivate() end
+    end
 end
 
 -- 同步奖励状态，供独立运行和联机主机即时更新箱顶表现。
@@ -65,10 +73,11 @@ end
 -- 客户端生成装置后立即应用当前状态，覆盖迟加入时已有的进度和奖励。
 function Point:ReceiveBeginPlay()
     Point.SuperClass.ReceiveBeginPlay(self)
-    -- 世界空间显示组件不参与玩家、僵尸或武器碰撞。
-    self.ChargeDisplay:SetCollisionEnabled(ECollisionEnabled.NoCollision)
-    self.FlamethrowerDisplay:SetCollisionEnabled(ECollisionEnabled.NoCollision)
-    self.RewardLight:SetCollisionEnabled(ECollisionEnabled.NoCollision)
+    -- 专用服务器会裁去部分纯表现组件。保留仍存在的组件的无碰撞约束。
+    for _, name in ipairs({'ChargeDisplay', 'FlamethrowerDisplay', 'RewardLight'}) do
+        local component = self[name]
+        if UE.IsValid(component) then component:SetCollisionEnabled(ECollisionEnabled.NoCollision) end
+    end
     self:RefreshChargeDisplay()
     self:OnRep_DefenseRewardState()
 end

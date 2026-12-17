@@ -337,13 +337,7 @@ function Adapter.Prepare(context, points, catalog)
             end
             placement=copy
         end
-        local dropChance = enemy.BoardDropChance
-        if dropChance ~= nil and (type(dropChance) ~= 'number' or dropChance ~= dropChance
-            or dropChance < 0 or dropChance > 1 or not catalog.BoardItemId) then
-            return nil, 'INVALID_BOARD_DROP_CONFIG: ' .. point.EnemyConfigId
-        end
-        plans[#plans + 1] = {Point = point, Class = class, Placement = placement,
-            BoardDropChance = dropChance, BoardItemId = catalog.BoardItemId}
+        plans[#plans + 1] = {Point = point, Class = class, Placement = placement}
     end
     return plans
 end
@@ -392,8 +386,7 @@ function Adapter.Spawn(context, plan, onDeath, difficulty)
         end
     end
     bindings[actor] = {Context = context, OnDeath = onDeath, Placement = plan.Placement,
-        PlayerDamageMultiplier = difficulty.PlayerDamageMultiplier,
-        BoardDropChance = plan.BoardDropChance, BoardItemId = plan.BoardItemId}
+        PlayerDamageMultiplier = difficulty.PlayerDamageMultiplier}
     return actor
 end
 
@@ -428,14 +421,6 @@ function Adapter.NotifyDeath(actor, instigator)
         return false, 'WORLD_CONTEXT_ENDED'
     end
     binding.OnDeath(actor, instigator)
-    local chance = binding.BoardDropChance
-    if chance and chance > 0 and math.random() < chance then
-        local at = actor:K2_GetActorLocation()
-        local pickup = UGCItemSystemV2.SpawnPickupWrapper(at, binding.BoardItemId, 1)
-        if not KismetSystemLibrary.IsValid(pickup) then
-            ugcprint('[ZombieDefense] Failed to spawn board pickup: ' .. tostring(binding.BoardItemId))
-        end
-    end
     return true
 end
 
@@ -504,10 +489,12 @@ local function windowGeometry(actor, pointId)
     if not exterior(outside) or insideSide >= 0 then
         return nil, "INVALID_WINDOW_APPROACH: " .. pointId
     end
-    return {Outside = outside, Board = board, Exterior = exterior}
+    local length = math.sqrt(dx*dx+dy*dy)
+    return {Board = board, Exterior = exterior, OutsideX = dx/length, OutsideY = dy/length}
 end
 
-function Adapter.PrepareTargeting(windows, config, vaults)
+-- 为封闭窗生成外侧接敌点。通畅窗仍使用已校准的翻越起跳点。
+function Adapter.PrepareTargeting(windows, config, vaults, assault)
     if type(config) ~= 'table' or type(config.RepathSeconds) ~= 'number'
         or not (config.RepathSeconds > 0 and config.RepathSeconds < math.huge)
         or type(config.WindowStopRadius) ~= 'number'
@@ -524,7 +511,23 @@ function Adapter.PrepareTargeting(windows, config, vaults)
         local pointId = KismetSystemLibrary.GetPathName(actor)
         local geometry, reason = windowGeometry(actor, pointId)
         if not geometry then return nil, reason end
-        entries[#entries + 1] = {PointId=pointId, Window=geometry, Actor=actor, Vault=vaults[pointId]}
+        local vault = vaults[pointId]
+        if not vault then return nil, 'MISSING_WINDOW_VAULT: ' .. pointId end
+        local distance = assault and assault.AttackApproachDistance
+        if type(distance) ~= 'number' or not (distance > 0 and distance + config.WindowStopRadius < assault.AttackRange) then
+            return nil, 'INVALID_BOARD_ATTACK_APPROACH'
+        end
+        local approach = {X=geometry.Board.X + geometry.OutsideX*distance,
+            Y=geometry.Board.Y + geometry.OutsideY*distance, Z=vault.Geometry.Outside.Z}
+        local tolerance = vault.Config.LandingProjectionTolerance
+        local height = vault.Config.ApproachProjectionHeight
+        local found, ground = UGCNavigationSystem.ProjectPointToNavigation(actor, approach,
+            {X=tolerance, Y=tolerance, Z=height})
+        if not found or not geometry.Exterior(ground) or math.abs(ground.Z-approach.Z)>height
+            or (ground.X-approach.X)^2+(ground.Y-approach.Y)^2>tolerance^2 then
+            return nil, 'WINDOW_BOARD_APPROACH_OFF_NAVIGATION: ' .. pointId
+        end
+        entries[#entries + 1] = {PointId=pointId, Window=geometry, Actor=actor, Vault=vault, BoardApproach=ground}
     end
     return {PathLength=navigation.GetPathLength, Windows=entries, RepathSeconds=config.RepathSeconds,
         WindowStopRadius=config.WindowStopRadius}
@@ -617,7 +620,7 @@ function Adapter.UpdateTargeting(plan, actors, dying, now, barricade, vaults)
                 for _, entry in ipairs(plan.Windows) do
                     if entry.Actor.Enabled and entry.Window.Exterior(from) then
                         local clear = barricade:IsPassable(entry.PointId)
-                        local goal = clear and entry.Vault.Geometry.Outside or entry.Window.Outside
+                        local goal = clear and entry.Vault.Geometry.Outside or entry.BoardApproach
                         local err = consider(goal, nil, nil, entry.PointId)
                         if err then return false, err end
                     end
@@ -630,13 +633,9 @@ function Adapter.UpdateTargeting(plan, actors, dying, now, barricade, vaults)
     return true
 end
 
--- Use the window anchors to distinguish exterior attackers from indoor enemies.
--- 命中帧按实际板槽的碰撞盒重新测距和检查遮挡。
-function Adapter.HasBoardImpactContact(enemy, window, board, range)
-    if not KismetSystemLibrary.IsValid(enemy) or not UGCGenericCharacterSystem.IsAlive(enemy) then return false end
-    local geometry = windowGeometry(window, KismetSystemLibrary.GetPathName(window))
-    local at = enemy:K2_GetActorLocation()
-    if not geometry or not geometry.Exterior(at) then return false end
+-- 按实际板槽的碰撞盒测距。起手和命中帧共用此检查，避免在触及木板前空挥。
+local function boardInReach(enemy, window, board, at, range)
+    if not KismetSystemLibrary.IsValid(board) then return false end
     local box = board.BoardCollision
     local center, extent = box:K2_GetComponentLocation(), box:GetScaledBoxExtent()
     local yaw = math.rad(box:K2_GetComponentRotation().Yaw)
@@ -651,6 +650,15 @@ function Adapter.HasBoardImpactContact(enemy, window, board, range)
         and clearBoardContact(enemy, window, at, target)
 end
 
+-- 在命中帧重新检查外侧位置、距离和遮挡。
+function Adapter.HasBoardImpactContact(enemy, window, board, range)
+    if not KismetSystemLibrary.IsValid(enemy) or not UGCGenericCharacterSystem.IsAlive(enemy) then return false end
+    local geometry = windowGeometry(window, KismetSystemLibrary.GetPathName(window))
+    local at = enemy:K2_GetActorLocation()
+    return geometry and geometry.Exterior(at) and boardInReach(enemy, window, board, at, range) or false
+end
+
+-- 收集当前可攻击木板或进入翻越队列的活体僵尸。
 function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeting, vaults)
     assert(type(barricade) == 'table', 'MISSING_BARRICADE')
     assert(type(actors) == 'table', 'MISSING_ACTORS')
@@ -662,8 +670,9 @@ function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeti
         local actor = window.Actor
         local geometry, reason = windowGeometry(actor, window.PointId)
         if not geometry then return nil, reason end
-        local outside = geometry.Outside
         local passable = #window.Boards == 0
+        local view = actor.DefenseBoardView
+        local board = not passable and view and view.Boards[window.VisualSlots[1]]
         local vaultPlan = vaults and vaults[window.PointId]
         local found = {}
         for enemyId, actor in pairs(actors) do
@@ -678,9 +687,7 @@ function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeti
                 if at and geometry.Exterior(at) then
                     if passable and vaultPlan and nearAnchor(actor,vaultPlan.Geometry.Outside,
                             vaultPlan.StartRadius,vaultPlan.FootTolerance)
-                        or not passable and (outside.X-at.X)^2+(outside.Y-at.Y)^2
-                            +(outside.Z-at.Z)^2 <= range^2
-                            and clearBoardContact(actor, window.Actor, at, geometry.Board) then
+                        or board and boardInReach(actor, window.Actor, board, at, range) then
                         found[#found + 1] = enemyId
                     end
                 end

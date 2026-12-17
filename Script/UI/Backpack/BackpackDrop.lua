@@ -668,13 +668,6 @@ function Drop.ToScene(InData)
         return false
     end
 
-    -- 丢完 30s 内不再自动拾取同 ItemID 的物品，否则往前走两步又捡回来了；
-    -- 期间如果自己又获得了该物品，冷却会提前解除（见 Script/utils/AutoPickGuard.lua）
-    local OkGuard, Guard = pcall(UGCGameSystem.UGCRequire, 'Script.utils.AutoPickGuard')
-    if OkGuard and Guard ~= nil then
-        Guard.Block(Define.TypeSpecificID)
-    end
-
     return true
 end
 

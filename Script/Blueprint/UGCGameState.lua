@@ -61,7 +61,6 @@ end
 -- end
 function UGCGameState:ReceiveEndPlay(reason)
     GymChase.Shutdown(self)
-    InventoryPickup.Clear(self)
     self.SuperClass.ReceiveEndPlay(self,reason)
 end
 return UGCGameState;

@@ -4,6 +4,7 @@
 --Edit Below--
 local Flight = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMFlight')
 local InventoryConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryConfig')
+local WeaponDamage = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.SchoolWeaponDamage')
 local UGCPlayerPawn = {EscapeXGMFlight = false}
 
 function UGCPlayerPawn:ReceiveBeginPlay()
@@ -12,6 +13,7 @@ function UGCPlayerPawn:ReceiveBeginPlay()
     UGCPlayerPawn.SuperClass.ReceiveBeginPlay(self)
     local Loadout = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestLoadout')
     Loadout.Schedule(self)
+    WeaponDamage.Bind(self)
     if not UGCGameSystem.IsServer() then
         local state = UGCGameSystem.GetPlayerStateByPlayerPawn(self)
         if state and UE.IsValid(state) then self:SetCurrentProp(state.CurrentHeldItemID) end
@@ -59,6 +61,7 @@ end
 
 function UGCPlayerPawn:ReceiveEndPlay(Reason)
     Flight.StopInput(self)
+    WeaponDamage.Clear(self)
     if self.EscapeXGMAmmoTimer then
         UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMInventory').StopAmmo(self)
     end

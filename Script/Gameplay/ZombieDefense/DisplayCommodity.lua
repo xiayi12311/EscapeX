@@ -3,6 +3,9 @@ local Display = {
     ClassPath = 'Asset/Blueprint/ZombieSurvival/Points/BP_DisplayCommodity.BP_DisplayCommodity_C',
     WidgetPath = 'Asset/UI/Shop/WBP_DisplayCommodity.WBP_DisplayCommodity_C',
     MaxRange = 1200,
+    -- 和平主 HUD 使用自己的槽位，显示顺序由同一槽位内的层级决定。
+    MainUISlot = 'UI.UISlot.MainUISlot_High',
+    SlotZOrder = 50,
 }
 
 local class

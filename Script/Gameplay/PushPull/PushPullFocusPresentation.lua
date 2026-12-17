@@ -274,9 +274,8 @@ function F.DebugState()
     local inner = nil
     if valid(widget) then
         if widget.Image_CircleProgress then circle = widget.Image_CircleProgress:GetVisibility() end
-        if widget.WBP_Interact_Left and widget.WBP_Interact_Left.Image_Progress then
-            inner = widget.WBP_Interact_Left.Image_Progress:GetVisibility()
-        end
+        local button = widget.WBP_Interact_Left
+        if button and button.HoldProgress then inner = button.HoldProgress:GetVisibility() end
     end
     return {key=c.key, active=valid(c.activeCrate), display=valid(c.display), pending=c.pending ~= nil,
         label=c.label, visibility=valid(widget) and widget:GetVisibility(),

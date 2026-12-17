@@ -4,9 +4,18 @@ local targeting = {RepathSeconds = 0.6, WindowStopRadius = 18}
 local Catalog = {
     Mode = Config,
     EncountersByMap = {ZombieTestMap = 'ZombieTest', UGCmap = 'DefenseMainTest'},
-    StartingGold = 500,
-    -- 板材物品仍用于掉落。补板价格由服务端和交互按钮共用。
-    BoardItemId = 8310006,
+    StartingGold = 200,
+    -- 枪械由原生物品编号映射到实际伤害入口。榴弹配置为爆心伤害。
+    WeaponDamage = {
+        [831103001] = 120,
+        [831107096] = 150,
+    },
+    -- 喷射器走循环持续技能，单次伤害取自扣血任务。
+    FlamethrowerDamage = {
+        DamagePerTick = 25,
+        DamageSkillClass = '/Game/UGC/UGCGame/Weapon/MainWeapon/SkillShootWeapon/FireLauncher/BP_SKill_FireLauncher.BP_SKill_FireLauncher_C',
+    },
+    -- 补板价格由服务端和交互按钮共用。
     BoardInstallPrice = 15,
     SpawnRetrySeconds = 0.5,
     -- 官方喷射器使用燃气瓶弹药。赠送量按默认 50 发容量的两倍配置。
@@ -21,7 +30,6 @@ local Catalog = {
     Enemies = {NormalZombie = {
         ClassPath = 'Asset/Blueprint/Prefabs/Monsters/NormalZombie.NormalZombie_C',
         DeathEvent = 'NormalZombie.BPDie',
-        BoardDropChance = 0.25,
         Placement = {SearchRadius=400,Rings=3,SamplesPerRing=8,Radius=34,HalfHeight=88,
             Spacing=10,GroundClearance=3,QueryExtent={X=40,Y=40,Z=200},ObjectTypes={0,1,2,3,4,7,12}},
     }},
@@ -54,7 +62,7 @@ local Catalog = {
         },
     },
     BoardAssault = {
-        DamagePerHit = 40, AttackRange = 200, ClimbSeconds = 3.0, MaxAttackers = 2,
+        DamagePerHit = 40, AttackRange = 125, AttackApproachDistance = 85, ClimbSeconds = 3.0, MaxAttackers = 2,
         SwingInterval = 1.6,
     },
     Targeting = {ZombieTest = targeting, DefenseMainTest = targeting},

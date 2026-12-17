@@ -2,7 +2,6 @@
 local Widget = {}
 
 function Widget:Construct()
-    self.CircleMaterial = self.Image_CircleProgress and self.Image_CircleProgress:GetDynamicMaterial()
     if self.WBP_Interact_Left then self.WBP_Interact_Left:Configure(self, '搜索') end
     if self.WBP_Interact_Right then self.WBP_Interact_Right:SetVisibility(ESlateVisibility.Collapsed) end
     self:SetProgress(nil)
@@ -27,27 +26,18 @@ function Widget:SetButtonVisible(visible)
     end
 end
 
--- PushPull uses the same button shell but explicitly opts out of every progress visual.
+-- 允许推拉等即时交互使用相同按钮，同时隐藏长按读条。
 function Widget:HideProgressVisuals()
     self.ProgressHidden = true
     self:SetProgress(nil)
 end
 
--- nil hides the circle. A number is presentation of server-owned time only.
+-- 把服务端交互进度交给按钮。nil 表示清除这一轮读条。
 function Widget:SetProgress(value)
-    if self.ProgressHidden then value = nil end
-    if self.Image_CircleProgress then
-        self.Image_CircleProgress:SetVisibility(value ~= nil and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
-    end
-    if self.CircleMaterial then
-        self.CircleMaterial:SetScalarParameterValue('Mask_Percent', math.max(0, math.min(1, value or 0)))
-    end
-    if self.WBP_Interact_Left then
-        self.WBP_Interact_Left:SetProgress(value or 0)
-        if self.WBP_Interact_Left.SetProgressVisible then
-            self.WBP_Interact_Left:SetProgressVisible(not self.ProgressHidden)
-        end
-    end
+    local button = self.WBP_Interact_Left
+    if not button then return end
+    button:SetProgressVisible(not self.ProgressHidden)
+    button:SetProgress(self.ProgressHidden and 0 or value)
 end
 
 -- 按 DPI 和画布插槽布局投影世界锚点，供需要跟随物件的交互提示使用。

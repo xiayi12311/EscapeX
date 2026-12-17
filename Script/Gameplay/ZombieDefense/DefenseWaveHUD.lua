@@ -60,6 +60,10 @@ end
 local function updateDefenseStage(c)
     local stage, stageId
     for _, point in ipairs(UGCActorComponentUtility.GetAllActorsOfClass(c.pc,c.class)) do
+        if valid(point) and point.Enabled==true then
+            -- 组件可能晚于复制回调才完成创建。相同进度会由装置自身去重。
+            point:RefreshChargeDisplay()
+        end
         local active=valid(point) and point.Enabled==true and point.DefenseStarted==true
         if active then
             local data=point.DefenseHUDState
@@ -70,9 +74,14 @@ local function updateDefenseStage(c)
                 if not finished and (not stage or id<stageId) then
                     stage,stageId=data,id
                 end
+                c.showGold = true
                 showDefenseEvent(c,id,data)
             end
         end
+    end
+    if c.showGold then
+        local state=UGCGameSystem.GetLocalPlayerState()
+        if valid(state) then GlobalHUD.SetGold(c.pc,state.SchoolGold) end
     end
     local count=stage and stage.CountText
     local percent=stage and stage.Percent

@@ -1,6 +1,7 @@
 ---@class UGCGameMode_C:BP_UGCGameBase_C
 --Edit Below--
 local UGCGameMode = {}
+local WeaponDamage = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.SchoolWeaponDamage')
 local TestRevive = UGCGameSystem.UGCRequire("Script.Common.TestAutoRevive")
 local DeskSearch = UGCGameSystem.UGCRequire("Script.Gameplay.Desk.DeskSearchService")
 local PushPull = UGCGameSystem.UGCRequire("Script.Gameplay.PushPull.PushPullService")
@@ -36,6 +37,7 @@ end
 function UGCGameMode:ReceiveBeginPlay()
     self.IsOpenShovelAbility = true
     UGCGameMode.SuperClass.ReceiveBeginPlay(self)
+    WeaponDamage.BeginMatch(self)
     if self:HasAuthority() and self.HTBuildNavigationOnStart then
         -- This map has no exported .navmesh yet. Build its configured bounds
         -- asynchronously; behavior tasks retain their destinations while waiting.
@@ -56,6 +58,7 @@ function UGCGameMode:ReceiveEndPlay(Reason)
     FirstPerson.Shutdown()
     Capture.Shutdown(self)
     DeskSearch.Shutdown(self)
+    WeaponDamage.EndMatch(self)
     UGCGameMode.SuperClass.ReceiveEndPlay(self, Reason)
 end
 
@@ -64,6 +67,8 @@ function UGCGameMode:UGC_PlayerLoginEvent(PlayerController)
         FirstPerson.Schedule(PlayerController)
         local key = UGCGameSystem.GetPlayerKeyByPlayerController(PlayerController)
         if type(key) == 'number' and key >= 0 then
+            UGCGameSystem.UGCRequire('Script.utils.HospitalShopService')
+                .SyncSchoolFunds(self, key, UGCGameSystem.GetPlayerStateByPlayerController(PlayerController))
             UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnLogin(self, key)
         end
     end

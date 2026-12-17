@@ -150,7 +150,7 @@ function M.Begin(pc)
         widget:SetVisibility(ESlateVisibility.Collapsed)
         widget:AddToViewport(20)
         widget:HideProgressVisuals()
-        widget.WBP_Interact_Left:Configure(widget, string.format('长按安装木板 · %d 金币', Catalog.BoardInstallPrice))
+        widget.WBP_Interact_Left:Configure(widget, string.format('安装木板\n%d 金币', Catalog.BoardInstallPrice))
         widget:SetRequestHandler(function()
             if current ~= c or c.hold then return end
             M.Update()
