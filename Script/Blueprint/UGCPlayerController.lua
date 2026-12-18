@@ -32,6 +32,8 @@ local ZombieWaveHUD=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.Defe
 local Shop = UGCGameSystem.UGCRequire('Script.utils.HospitalShopService')
 local ShopPresentation = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseShopPresentation')
 local BossBreakAim=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossBreakAim')
+local PaidRevive = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidRevive')
+local PaidReviveView = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidReviveView')
 local PlayerController={}
 
 -- The controller is the stable local-session owner: pawns are replaced on respawn, so the
@@ -55,6 +57,7 @@ function PlayerController:ReceiveBeginPlay()
 end
 
 function PlayerController:ReceiveEndPlay(reason)
+    PaidReviveView.Close(self)
     InventoryHUD.End(self)
     InventoryWeapons.CancelSwitch(self)
     PushPullPresentation.StopMonitor()
@@ -88,7 +91,24 @@ function PlayerController:GetAvailableServerRPCs()
         'RPC_Client_HospitalShopState', 'ServerBuyDisplayCommodity',
         'ServerRequestZombieBoard', 'ServerCompleteZombieBoard', 'ServerCancelZombieBoard', 'ClientZombieBoardResult',
         'ServerRequestZombieReward', 'ClientZombieRewardResult',
-        'ServerRequestBossBreakShot'
+        'ServerRequestBossBreakShot', 'ServerPaidReviveChoose', 'ClientPaidReviveState', 'ClientPaidReviveBuy'
+end
+
+-- 将本控制器的死亡选择交给服务器；客户端不能指定其他玩家。
+function PlayerController:ServerPaidReviveChoose(sessionId, action)
+    if not self:HasAuthority() then return end
+    PaidRevive.Choose(UGCGameSystem.GetGameMode(), self, sessionId, action)
+end
+
+-- 显示服务器记录的死亡状态；界面实例由本地控制器持有。
+function PlayerController:ClientPaidReviveState(sessionId, phase, deadline, price, message)
+    if phase == 'Choice' then ShopPresentation.Close(self) end
+    PaidReviveView.Receive(self, sessionId, phase, deadline, price, message)
+end
+
+-- 打开官方支付确认；不会从客户端返回支付成功。
+function PlayerController:ClientPaidReviveBuy(sessionId, productId, price)
+    PaidReviveView.Buy(self, sessionId, productId, price)
 end
 
 function PlayerController:RPC_Server_SelectHospitalWeapon(itemType,itemId,instanceId)
@@ -420,6 +440,7 @@ function PlayerController:UGC_PlayerLostConnectionEvent()
                 .ReleasePlayer(gm, key)
             UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver')
                 .OnExit(gm, key)
+            PaidRevive.OnExit(gm, key)
         end
     end
 end

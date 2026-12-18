@@ -2,7 +2,6 @@
 ---@field Btn_All UButton
 ---@field Btn_Next UButton
 ---@field Btn_Previous UButton
----@field Btn_RandomRefresh UButton
 ---@field Btn_Supply UButton
 ---@field Btn_Weapon UButton
 ---@field ShopDetail WBP_CommodityIntro_C
@@ -14,8 +13,6 @@
 ---@field ShopItem_6 WBP_HospitalShopItem_C
 ---@field Text_Footer UTextBlock
 ---@field Text_Page UTextBlock
----@field Text_RandomRefreshLabel UTextBlock
----@field Text_RandomSchedule UTextBlock
 ---@field CommodityItemClass UClass
 --Edit Below--
 -- 页面拥有各自控件和实例状态，共用已验证的商品交互逻辑。

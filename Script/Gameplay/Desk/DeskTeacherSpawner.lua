@@ -131,7 +131,8 @@ function Service.BeginReturn(gm,onArrived)
     Service.UpdateReturn(gm)
 end
 
--- 推进返回出生点的流程，离场台词到期且到达终点后才销毁班主任并通知课堂开放出口。
+-- 推进返回出生点的流程。搜索完成当帧立即暂停行为树并放下被抓玩家，随后播放离场台词；
+-- 气泡播完后才开始返回，到达终点后销毁班主任并通知课堂开放出口。
 function Service.UpdateReturn(gm)
     local state=gm.DeskTeacherReturn
     if not state or state.Finished then return end
@@ -146,17 +147,35 @@ function Service.UpdateReturn(gm)
     end
 
     local settings=Config.ClassroomProgress.TeacherReturn
-    local now=DeskClock.ServerNow(gm)
-    if not now then return end
+    -- 搜索完成当帧立即接管：暂停行为树、放下正在抓取的玩家并停步，不等待时钟或导航。
     if state.Actor~=mob then
         state.Actor=mob
         state.Destination=nil
         state.NextMoveAt=nil
         state.Arrived=nil
+        state.LeaveEndsAt=nil
         UGCGenericCharacterSystem.PauseBehavior(mob,'ClassroomSearchCompleted')
         Capture.cancel(mob,'CLASSROOM_SEARCH_COMPLETED')
         Route.stop(mob)
+        -- 离场阶段关闭 DetourCrowd：该策略在教室门口障碍旁的窄通道拐角会反复原地折返，
+        -- 表现为班主任出门前卡住数秒。本 Actor 抵达后销毁，无需恢复原值。
+        local strategy=mob.MoveControlComp and mob.MoveControlComp.MoveStrategy
+        if strategy then
+            strategy.bUseDetourCrowd=settings.UseDetourCrowd==true
+        else
+            state.StrategyWarned=true
+            log('ERROR: teacher MoveControlComp.MoveStrategy unavailable; DetourCrowd setting skipped')
+        end
     end
+
+    local now=DeskClock.ServerNow(gm)
+    if not now then return end
+
+    -- 接管后立刻播放一次离场台词；气泡未播完前原地等待，不开始离场移动。
+    if not state.LeaveEndsAt then
+        state.LeaveEndsAt=Speech.PlayCue(mob,'Leave') and mob.CharacterSpeechState.ExpiresAt or now
+    end
+    if now<state.LeaveEndsAt then return end
 
     if not state.Destination then
         if state.NextMoveAt and now<state.NextMoveAt then return end
@@ -171,8 +190,6 @@ function Service.UpdateReturn(gm)
         end
         state.Destination=destination
         state.NextMoveAt=nil
-        -- 导航就绪时说一次。台词时长取自数据表，让短距离离场也能播完整句。
-        state.LeaveEndsAt=Speech.PlayCue(mob,'Leave') and mob.CharacterSpeechState.ExpiresAt or now
     end
 
     if state.Arrived or Route.distance(Route.feet(mob),state.Destination)<=settings.ArrivalRadius then
@@ -180,7 +197,6 @@ function Service.UpdateReturn(gm)
             state.Arrived=true
             Route.stop(mob)
         end
-        if now<state.LeaveEndsAt then return end
         state.Finished=true
         gm.DeskTeacherSpawnedActor=nil
         mob:K2_DestroyActor()

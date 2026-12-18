@@ -156,9 +156,15 @@ local function updateOrbitArrow(self)
 end
 
 -- 播放组件实例配置的本地事件。空引用表示该提示静音。
+-- 四个提示音事件均为 3D 模板（UGC_Ambience_3D_Template），在本地玩家位置播放，
+-- 保证任何距离都能听到；用 PlaySound2D 播 3D 事件会发到远处/原点导致听不到。
 local function playSound(self, name)
     local event = self.ArrowComponent[name]
-    if event then return UGCSoundManagerSystem.PlaySound2D(event) end
+    if not event then return nil end
+    local player = getPlayer(self)
+    if not player then return nil end
+    return UGCSoundManagerSystem.PlaySoundAtLocation(event,
+        player:K2_GetActorLocation(), player:K2_GetActorRotation())
 end
 
 -- 停止正在播放的发现音并释放句柄。

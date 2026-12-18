@@ -104,6 +104,8 @@ Script/Gameplay/PushPull/PushPullFocusPresentation.lua
 Script/Gameplay/PushPull/PushPullManager.lua
 Script/Gameplay/PushPull/PushPullPresentation.lua
 Script/Gameplay/PushPull/PushPullService.lua
+Script/Gameplay/Revive/PaidRevive.lua
+Script/Gameplay/Revive/PaidReviveView.lua
 Script/Gameplay/StartSequence.lua
 Script/Gameplay/ZombieDefense/BossBreakAim.lua
 Script/Gameplay/ZombieDefense/BossWeaknessSkill.lua
@@ -154,7 +156,7 @@ Script/UI/Hospital/WBP_CommodityIntro.lua
 Script/UI/Hospital/WBP_HospitalShop.lua
 Script/UI/Hospital/WBP_HospitalShopItem.lua
 Script/UI/Hospital/WBP_HospitalShopPermanent.lua
-Script/UI/Hospital/WBP_HospitalShopRandom.lua
+Script/UI/Revive/WBP_PlayerReviveChoice.lua
 Script/UI/Shop/WBP_DisplayCommodity.lua
 Script/UI/WBP_BlackBoard.lua
 Script/UI/WBP_ClassroomSearchHUD.lua

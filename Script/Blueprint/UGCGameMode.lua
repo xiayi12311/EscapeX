@@ -3,6 +3,7 @@
 local UGCGameMode = {}
 local WeaponDamage = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.SchoolWeaponDamage')
 local TestRevive = UGCGameSystem.UGCRequire("Script.Common.TestAutoRevive")
+local PaidRevive = UGCGameSystem.UGCRequire("Script.Gameplay.Revive.PaidRevive")
 local DeskSearch = UGCGameSystem.UGCRequire("Script.Gameplay.Desk.DeskSearchService")
 local PushPull = UGCGameSystem.UGCRequire("Script.Gameplay.PushPull.PushPullService")
 local Capture = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CaptureService")
@@ -44,7 +45,7 @@ function UGCGameMode:ReceiveBeginPlay()
         UGCNavigationSystem.AsyncBuildNavmesh(self, "Mannequin")
         ugcprint("[HeadTeacher] Initial dynamic navigation build requested")
     end
-    TestRevive.setup(self)
+    PaidRevive.Setup(self)
     DeskSearch.Setup(self)
     Capture.Setup(self)
     PushPull.Setup(self)
@@ -52,6 +53,7 @@ function UGCGameMode:ReceiveBeginPlay()
 end
 
 function UGCGameMode:ReceiveEndPlay(Reason)
+    PaidRevive.Shutdown(self)
     self:ShutdownZombieDefense()
     Class2Gym.Shutdown(self)
     PushPull.Shutdown(self)
@@ -86,6 +88,7 @@ function UGCGameMode:UGC_PlayerExitEvent(PlayerController)
     UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseBoardInteraction')
         .ReleasePlayer(self, key)
     UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnExit(self, key)
+    PaidRevive.OnExit(self, key)
 end
 
 function UGCGameMode:GetOpenedCount()
@@ -115,28 +118,25 @@ function UGCGameMode:OnPlayerCaptured(PlayerKey, CaptureSessionId)
     end
 end
 
----玩家被淘汰事件，基类实现为空，生效范围：服务器
+-- 判断在线死亡是否仍有复活选择或未完成的官方交易。
+function UGCGameMode:HasPaidRevivePending(PlayerKey)
+    return PaidRevive.IsPending(self, PlayerKey)
+end
+
+-- 结束正式淘汰：追逐移除该玩家，守点用原有规则重新判负。
+function UGCGameMode:OnPaidReviveAbandoned(PlayerKey)
+    Class2Gym.SetEliminated(self, PlayerKey, true)
+    UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').ResolveElimination(self)
+end
+
+-- 先登记复活选择，再交由守点名册判负，避免单人死亡抢先结束遭遇。
 function UGCGameMode:UGC_PlayerKilledEvent(Killer, VictimPlayer, VictimPawn, DamageType)
-    -- The base event is server-only; the guard keeps a stray client-side dispatch from
-    -- tripping the roster's server assert. Marking the roster must happen before the
-    -- test revive schedules anything, or the death would slip past the encounter policy.
-    local victimKey
-    if self:HasAuthority() then
-        local Driver = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver')
-        victimKey = TestRevive.playerKey(VictimPlayer,VictimPawn)
-        Driver.OnKilled(self,victimKey)
-        -- A dead installer must not finish a board on the next tick from wherever
-        -- the corpse ends up; releasing here is the authoritative interruption.
-        UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseBoardInteraction')
-            .ReleasePlayer(self, victimKey)
-    end
-    -- Record the death position before the capture cleanup can move the pawn.
-    TestRevive.onKilled(self, Killer, VictimPlayer, VictimPawn, DamageType)
-    if victimKey and victimKey>=0 and not UGCTimerUtility.IsLuaTimerExistByName(TestRevive.timerName(victimKey)) then
-        -- 已安排原地复活的玩家仍需通过终点，只有实际淘汰才能从追逐名单移除。
-        Class2Gym.SetEliminated(self,victimKey,true)
-    end
-    -- An eliminated player must not keep holding a prison post or block their carrier.
+    if not self:HasAuthority() then return end
+    local victimKey = TestRevive.playerKey(VictimPlayer, VictimPawn)
+    local offered = PaidRevive.Offer(self, victimKey, VictimPlayer, VictimPawn)
+    UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnKilled(self, victimKey)
+    UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseBoardInteraction').ReleasePlayer(self, victimKey)
+    if victimKey >= 0 and not offered then Class2Gym.SetEliminated(self, victimKey, true) end
     Capture.CancelVictim(self, VictimPlayer, VictimPawn, 'PLAYER_DEAD')
     PushPull.CancelVictim(self, VictimPlayer, VictimPawn, 'PLAYER_DEAD')
 end
@@ -147,9 +147,8 @@ function UGCGameMode:UGC_PlayerRespawnEvent(RespawnedController)
     if self:HasAuthority() then
         Class2Gym.SetEliminated(self,key,false)
         local Team=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTeamPolicy')
-        Team.OnRespawn(self,key)
+        Team.OnRespawn(self,key,PaidRevive.OnRespawn(self,key))
     end
-    TestRevive.onRespawn(self, RespawnedController)
     if self:HasAuthority() then
         FirstPerson.Schedule(RespawnedController)
         -- A player who died before joining (and was already respawned by another
@@ -200,6 +199,7 @@ function UGCGameMode:ShutdownZombieDefense(resetForGM)
     local Driver = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver')
     Driver.Stop(self)
     local Team=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTeamPolicy')
+    PaidRevive.CancelEncounter(self, Team)
     Team.Shutdown(self)
     if self.ZombieDefenseService then
         self.ZombieDefenseService:Shutdown(resetForGM)

@@ -1,4 +1,5 @@
 ---@class TheHeadTeacher_C:BP_UGC_GenericMobPawn_Base_C
+---@field EnemyArrow BP_EnemyArrowComponent_C
 ---@field SpeechBubble UWidgetComponent
 ---@field Widget UWidgetComponent
 ---@field Hair UStaticMeshComponent

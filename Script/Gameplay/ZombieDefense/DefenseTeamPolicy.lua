@@ -1,7 +1,4 @@
--- Server encounter roster and elimination policy. Session remains the result owner.
--- Approved rules: no auto revive in-encounter; all dead fails immediately;
--- disconnect is ignored while a teammate is alive, but does not hold the team
--- open; mid-encounter joins count as participants.
+-- 管理守点参战名册；付费复活选择暂缓团灭，但断线者不延长结算。
 local M = {Config={AllowRevive=false, JoinGraceSeconds=10}, MaxParticipants=4}
 local owners = setmetatable({}, {__mode='k'})
 local function server(gm) assert(gm and gm:HasAuthority(), 'DEFENSE_SERVER_ONLY') end
@@ -117,7 +114,21 @@ function M.TeamFailed(gm,encounter)
     if online == 0 then
         for _, member in pairs(keys) do if not member.Dead then return false end end
     end
+    if M.WaitingForPaidRevive(gm, encounter) then return false end
     return true
+end
+
+-- 只有已无在线活人且仍有在线死亡会话时才需要推迟胜负。
+function M.WaitingForPaidRevive(gm, encounter)
+    if not gm.HasPaidRevivePending then return false end
+    local pending = false
+    for key, member in pairs(owners[gm] and owners[gm][encounter] or {}) do
+        if not member.Offline then
+            if not member.Dead then return false end
+            if gm:HasPaidRevivePending(key) then pending = true end
+        end
+    end
+    return pending
 end
 -- The victim's key could not be resolved (controller/pawn both unusable). The roster
 -- is the only source left, so reconcile it against the authoritative alive query.
@@ -242,13 +253,13 @@ function M.RequestRevive(gm,encounter,key)
     UGCPlayerPawnSystem.RespawnPlayer(key,0,false,0.01)
     return true, 'REVIVE_REQUESTED'
 end
-function M.OnRespawn(gm,key)
+function M.OnRespawn(gm,key,paid)
     server(gm)
     for encounter, keys in pairs(owners[gm] or {}) do
         local member=keys[key]
         if member then
             local running=active(snapshotOf(gm,encounter))
-            if member.Pending and running then
+            if running and (member.Pending or paid) and not member.Offline then
                 member.Pending=false;member.Dead=false;member.Offline=false
             elseif member.Offline then
                 -- A player disconnected while dead gets a fresh pawn on reconnect; that
@@ -259,8 +270,8 @@ function M.OnRespawn(gm,key)
                 member.Pending=false
             else
                 -- Something outside this encounter brought an online player back (engine
-                -- or blueprint revive path). The approved rule is that this encounter
-                -- never revives on its own, so this is a configuration defect, not a
+                -- or blueprint revive path), bypassing the official purchase confirmation.
+                -- This is a configuration defect, not a
                 -- normal outcome: freeze the run with a named error so the driver/HUD
                 -- surface it instead of quietly rewriting the roster.
                 member.Pending=false

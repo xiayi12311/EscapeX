@@ -20,6 +20,8 @@ local Config = {
             MoveStopRadius = 20,
             RepathSeconds = 0.8,
             StalledSpeed = 20,
+            -- 离场给单人/教学场景走基础路径跟随：DetourCrowd 在教室门口窄通道拐角会原地折返卡住。
+            UseDetourCrowd = false,
             NavExtent = {X=100,Y=100,Z=250},
         },
     },

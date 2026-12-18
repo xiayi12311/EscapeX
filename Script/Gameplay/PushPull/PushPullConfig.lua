@@ -119,4 +119,10 @@ C.Rail = {
     EndpointTolerance = 0.01, -- cm
 }
 
+-- 箱面扶手使用的共享资源；摆放位置和尺寸仍由实例蓝图变量控制。
+C.Handles = {
+    MeshPath = '/Engine/BasicShapes/Cylinder.Cylinder',
+    MaterialPath = '/EscapeX/Asset/Blueprint/Prefabs/Interactables/MI_CrateHandleYellow.MI_CrateHandleYellow',
+}
+
 return C

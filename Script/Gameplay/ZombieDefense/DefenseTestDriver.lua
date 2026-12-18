@@ -101,7 +101,8 @@ function M.Start(gm, point, instanceId, count)
         end
         -- Consume final deaths first, but only commit victory on a later timer tick
         -- after sampling the roster again. Killed may fail immediately in between.
-        local snapshot, err = gm:StepZombieDefense(encounter,teamFailed,not run.VictoryCandidate)
+        local waitForRevive = Team.WaitingForPaidRevive(gm, encounter)
+        local snapshot, err = gm:StepZombieDefense(encounter,teamFailed,waitForRevive or not run.VictoryCandidate)
         if snapshot then
             run.VictoryCandidate = snapshot.State=='Fighting' and snapshot.ReadyForVictory
                 and not snapshot.AdapterError
@@ -150,6 +151,12 @@ end
 -- waits for a reconnect instead of failing.
 function M.OnExit(gm,key)
     Team.OnExit(gm,key)
+    for _, encounter in ipairs(Team.Encounters(gm)) do
+        if Team.TeamFailed(gm,encounter) then fail(gm,encounter) end
+    end
+end
+-- 所有复活机会用完时立即检查团灭，不必等待下一次波次计时器。
+function M.ResolveElimination(gm)
     for _, encounter in ipairs(Team.Encounters(gm)) do
         if Team.TeamFailed(gm,encounter) then fail(gm,encounter) end
     end
