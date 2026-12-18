@@ -1,3 +1,10 @@
+---@class BP_Class2GymTrigger_C:AActor
+---@field TeacherSpawnPoint UArrowComponent
+---@field TriggerArea UBoxComponent
+---@field DefaultSceneRoot USceneComponent
+---@field bIsPassTrigger bool
+---@field CutsceneSequence ULevelSequence
+--Edit Below--
 -- Class2GYM 的关卡盒体。一个实例开启过场，另一个实例逐人记录通过。
 ---@class BP_Class2GymTrigger_C:AActor
 ---@field TriggerArea UBoxComponent

@@ -56,8 +56,8 @@ local COLOR_TAB_IDLE = { R = 0.075, G = 0.115, B = 0.170, A = 1 }
 local COLOR_TEXT_ON = { R = 1.00, G = 1.00, B = 1.00, A = 1 }
 local COLOR_TEXT_OFF = { R = 0.78, G = 0.84, B = 0.92, A = 1 }
 
--- 金条类货币不进背包列表（与旧背包界面一致）
-local HIDDEN_ITEM_IDS = {}
+-- 备用燃料只从背包界面隐藏，仍保留在原生库存中供喷火器换弹。
+local HIDDEN_ITEM_IDS = { [831309001] = true }
 -- 单次最多创建的格子数（超出部分后续做分页）
 local MAX_SLOT_NUM = 80
 -- 背包基础格数：策划案里背包 8 格起（扩容后 10/12/14/16），空格子要显示出来

@@ -25,6 +25,9 @@ Script/Blueprint/Prefabs/Items/object/Blackboard.lua
 Script/Blueprint/Prefabs/Items/object/key2.lua
 Script/Blueprint/Prefabs/Items/object/paper1.lua
 Script/Blueprint/Prefabs/Items/object/paper2.lua
+Script/Blueprint/Prefabs/Items/ZombieDefense/FirstAid.lua
+Script/Blueprint/Prefabs/Items/ZombieDefense/YXBP_Bandage.lua
+Script/Blueprint/Prefabs/Items/ZombieDefense/YXBP_FirstAid.lua
 Script/Blueprint/Prefabs/Monsters/BP_BossBreakPoint.lua
 Script/Blueprint/Prefabs/Monsters/BP_BossWeakPoint.lua
 Script/Blueprint/Prefabs/Monsters/NormalZombie.lua

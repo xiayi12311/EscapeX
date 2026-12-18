@@ -71,14 +71,16 @@ function Grant:AddYXItemByItemID(InItemID, InCount, bShopDelivery)
     -- 这里只会把 12 把交给引擎，剩下 4 把直接走 DropOverflowToGround，第 13 把不会被提交。
     -- 直调 AddItemV2 的旁路不看这个上限，由 OnAddItemV2 的 TrimBackpackOverflow 兜底。
     local Accept = InCount
-    if not self:HasStackRoom(PlayerController, InItemID) then
+    -- 原生货币类物品不占背包格，不能按普通物品的剩余格数截断发放数量。
+    local UsesBackpackCells = not UGCBackpackSystemV2.IsCurrency(PlayerController, InItemID)
+    if UsesBackpackCells and not self:HasStackRoom(PlayerController, InItemID) then
         Accept = self:GetAcceptableCount(PlayerController, PlayerState, InItemID)
     end
     local ToAdd = math.min(InCount, math.max(0, Accept))
     -- 诊断：背包格已满、却靠道具栏空槽放出了额度时记一笔。
     -- 这两个分量（已用格 / 非空槽）在物品刚进槽或刚进背包时可能读到旧值，
     -- 会算出虚假额度，让不可堆叠物品一路把背包顶到引擎上限（2026-11-16 咖啡实测 12 件）。
-    if ToAdd > 0 and PlayerState ~= nil then
+    if UsesBackpackCells and ToAdd > 0 and PlayerState ~= nil then
         local BagUsed = tonumber(UGCBackpackSystemV2.GetCellItemCount(PlayerController)) or 0
         local MaxBag = tonumber(PlayerState.MaxBackpackCount) or 0
         if MaxBag > 0 and BagUsed >= MaxBag then

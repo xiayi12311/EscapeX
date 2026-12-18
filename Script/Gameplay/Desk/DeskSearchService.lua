@@ -6,6 +6,7 @@ local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
 local TeacherSpawner=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskTeacherSpawner')
 local Rewards=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskRewards')
+local Class2Gym=UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local Service={}
 local Inventory=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.Inventory')
 
@@ -153,7 +154,9 @@ end
 
 local function finishClassroom(gm,data)
     TeacherSpawner.BeginReturn(gm,function()
-        removeTaggedActors(gm,Config.TaggedActorRemovals.RemoveClassAirWalls)
+        if removeTaggedActors(gm,Config.TaggedActorRemovals.RemoveClassAirWalls)>0 then
+            Class2Gym.OnExitOpened(gm)
+        end
     end)
     local settings=Config.ClassroomProgress
     for _,reward in ipairs(settings.CompletionRewards) do

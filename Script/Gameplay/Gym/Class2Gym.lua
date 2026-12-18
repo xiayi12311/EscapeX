@@ -56,6 +56,7 @@ end
 
 -- 停止本阶段专用定时器，并销毁本阶段持有的普通班主任实例。
 function Class2Gym.Shutdown(gm)
+    gm.Class2GymPendingTriggers = nil
     local run = gm.Class2GymRun
     gm.Class2GymRun = nil
     if not run then return end
@@ -134,8 +135,13 @@ end
 function Class2Gym.Start(trigger)
     local gm,gs = UGCGameSystem.GetGameMode(),UGCGameSystem.GetGameState()
     if not Teacher.valid(gm) or not Teacher.valid(gs) or not gs:HasAuthority()
-        or gs.Class2GymProgress.Phase~='Idle' or not gs.ClassAirWallsRemoved
-        or not gs.ClassroomSearchProgress.Completed then return false end
+        or gs.Class2GymProgress.Phase~='Idle' then return false end
+    if not gs.ClassAirWallsRemoved then
+        gm.Class2GymPendingTriggers = gm.Class2GymPendingTriggers or {}
+        gm.Class2GymPendingTriggers[trigger] = true
+        return false
+    end
+    if not gs.ClassroomSearchProgress.Completed then return false end
     local sequence = trigger.CutsceneSequence
     if not Teacher.valid(sequence) then
         if not trigger.Class2GymMissingLS then log('CutsceneSequence is not configured') end
@@ -161,6 +167,24 @@ function Class2Gym.Start(trigger)
     publish(gs,timeline)
     run.Timer = UGCTimerUtility.CreateLuaTimer(UpdateSeconds,function() update(gm,gs,run) end,true,'EscapeX.Class2GYM')
     return true
+end
+
+-- 开门不会为已经在盒内的玩家再次发出 BeginOverlap。仅重新检查本局曾提前触发的盒体。
+function Class2Gym.OnExitOpened(gm)
+    local pending = gm.Class2GymPendingTriggers
+    gm.Class2GymPendingTriggers = nil
+    if not pending then return end
+    local players = UGCGameSystem.GetAllPlayerPawn() or {}
+    for trigger in pairs(pending) do
+        if Teacher.valid(trigger) and Teacher.valid(trigger.TriggerArea) then
+            for _, pawn in pairs(players) do
+                if Teacher.valid(pawn) and trigger.TriggerArea:IsOverlappingActor(pawn) then
+                    trigger:OnPlayerEnter(trigger.TriggerArea, pawn)
+                    if gm.Class2GymRun then return end
+                end
+            end
+        end
+    end
 end
 
 -- 首次通过记在 PlayerKey 上，复活或重复碰撞不会清掉已通过的记录。
