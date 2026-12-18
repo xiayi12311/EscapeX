@@ -127,7 +127,7 @@ local function stopTimer(a)
     if a.DeskVisualTimer then UGCTimerUtility.RemoveLuaTimer(a.DeskVisualTimer) end
     a.DeskVisualTimer=nil
 end
--- 开屉期间维持单个计时器，推进揭示时机。
+-- 开屉和飞起期间共用同一个表现计时器。
 local function ensureTimer(a)
     if a.DeskVisualTimer then return end
     a.DeskVisualTimer=UGCTimerUtility.CreateLuaTimer(0.05,function()
@@ -187,14 +187,47 @@ end
 local function initializeContentBase(a)
     if a.DeskContentBaseLocation then return a.DeskContentBaseLocation end
     local component = a.DeskContent
-    if not valid(component) or not valid(a.Drawer) or component.AttachParent ~= a.Drawer then
-        ugcprint('[DeskSearch] ERROR: DeskContent must be a child of Drawer')
+    local motion = a.DeskContentMotion
+    if not valid(component) or not valid(motion) or not valid(a.Drawer)
+        or component.AttachParent ~= motion or motion.AttachParent ~= a.Drawer then
+        ugcprint('[DeskSearch] ERROR: expected Drawer > DeskContentMotion > DeskContent')
         return nil
     end
     component:SetCollisionEnabled(0)
+    a.DeskContentMotionBase = motion:GetRelativeTransform()
     local location = component.RelativeLocation
     a.DeskContentBaseLocation = {X=location.X, Y=location.Y, Z=location.Z}
     return a.DeskContentBaseLocation
+end
+
+-- 隐藏展示物并归位；先隐藏再停序列，避免停播归位时闪回抽屉。
+local function clearContentFlight(a)
+    a.DeskContentFlightPending = nil
+    a.DeskContentRevealed = nil
+    if valid(a.DeskContent) then a.DeskContent:SetVisibility(false,false) end
+    if not a.DeskContentFlightPlayer then return end
+    a.DeskContentFlightPlayer = nil
+    local sequence = a.DeskContentFlightSequence
+    if valid(sequence) and valid(sequence.SequencePlayer) then sequence:StopPlay() end
+    if valid(a.DeskContentMotion) and a.DeskContentMotionBase then
+        a.DeskContentMotion:K2_SetRelativeTransform(a.DeskContentMotionBase,false,{},true)
+    end
+end
+
+-- 消耗本次开屉的起飞资格。未加载完成的模型不在开屉结束后补播。
+local function startContentFlight(a)
+    if not a.DeskContentFlightPending then return end
+    a.DeskContentFlightPending = nil
+    a.DeskContentRevealed = nil
+    if not a.DeskContentReady or not valid(a.DeskContent) then return end
+    local sequence = a.DeskContentFlightSequence
+    assert(valid(sequence),'[DeskSearch] 缺少 DeskContentFlightSequence 组件')
+    sequence:StartPlay(0,true)
+    local player = sequence.SequencePlayer
+    assert(valid(player) and player:GetLength()>0,'[DeskSearch] 内容物 AS 播放器或时间轴无效')
+    a.DeskContentFlightPlayer = player
+    a.DeskContent:SetVisibility(true,false)
+    ensureTimer(a)
 end
 
 -- 根据最终结果换模型并应用表内位姿，关桌时清空模型并归位。
@@ -221,7 +254,6 @@ local function prepareContent(a, s)
     local outcome = Config.GetOutcome(id)
     local row = outcome and outcome.ContentRow
     if not row then return end
-    local applyingState=true
     local function applyMesh(mesh)
         -- 复制重置或销毁先到时，旧请求不能把模型写回新一轮抽屉。
         if not valid(a) or a.DeskContentRequest~=request or not valid(component) then return end
@@ -234,27 +266,21 @@ local function prepareContent(a, s)
         component:K2_SetRelativeRotation(row.Rotation,false,{},true)
         component:SetRelativeScale3D(row.Scale)
         a.DeskContentReady = component:SetStaticMesh(mesh)
-        if a.DeskContentReady then
-            -- 即时命中缓存时，交由 Apply 决定显隐，避免沿用重置前的开屉姿态。
-            if not applyingState and a.DeskDrawerOpened then component:SetVisibility(true,false) end
-        else
+        if not a.DeskContentReady then
             ugcprint('[DeskSearch] ERROR: could not set Mesh for '..tostring(id))
         end
     end
     if type(row.Mesh)=='string' then loadMesh(getWarmup(),row.Mesh,applyMesh)
     else applyMesh(row.Mesh) end
-    applyingState=false
 end
 
--- 采样抽屉的开合姿态并更新内容物可见性。
+-- 采样抽屉开合姿态。只有落到开屉末帧后，才允许播放独立的飞起序列。
 local function drawerAt(a,opened)
     if a.DeskDrawerOpened~=opened then
         seekDrawer(a,opened)
         a.DeskDrawerOpened=opened
     end
-    if valid(a.DeskContent) then
-        a.DeskContent:SetVisibility(opened and a.DeskContentReady==true,false)
-    end
+    if opened then startContentFlight(a) end
 end
 
 -- 应用服务端新状态，拒绝落后于当前版本的快照。
@@ -271,10 +297,13 @@ function P.Apply(a,s)
         if openingNow==nil then ensureTimer(a); return end
     end
     local hadDeskSnapshot=(a.DeskVisualRevision or 0)>0
+    if a.DeskVisualVersion~=version or s.State=='Closed' or s.State=='Searching' then
+        clearContentFlight(a)
+    end
     a.DeskVisualSignature=signature; a.DeskVisualVersion=version; a.DeskVisualRevision=s.Revision or 0
     prepareContent(a,s)
     closeUI(a)
-    if s.State=='Opening' then ensureTimer(a) else stopTimer(a) end
+    if s.State=='Opening' then ensureTimer(a) end
     if s.State=='Closed' or s.State=='Searching' then
         drawerAt(a,false)
     elseif s.State=='Opening' then
@@ -283,6 +312,8 @@ function P.Apply(a,s)
         local duration=s.OpenDuration or 1
         local elapsed=math.max(0,openingNow-(s.OpenStartTime or openingNow))
         if elapsed<duration then
+            -- 首次看到已在开屉的课桌时只恢复抽屉姿态，不补播内容物。
+            a.DeskContentFlightPending = hadDeskSnapshot and s.OpenEventId~=nil
             local player=startSequence(a)
             local length=player:GetLength()
             player:SetPlayRate(length/duration)
@@ -294,6 +325,7 @@ function P.Apply(a,s)
     elseif s.State=='Opened' then
         drawerAt(a,true)
     end
+    if s.State~='Opening' and not a.DeskContentFlightPlayer then stopTimer(a) end
 end
 
 -- 按服务端开启时间推动揭示，必要时直接采样结束帧。
@@ -302,18 +334,25 @@ function P.Update(a)
     if not s then return end
     if (s.Revision or 0)<(a.DeskVisualRevision or 0) then return end
     P.Apply(a,s)
-    if s.State=='Opening' then
+    local flightPlayer=a.DeskContentFlightPlayer
+    if flightPlayer and (not valid(flightPlayer) or not flightPlayer:IsPlaying()) then
+        clearContentFlight(a)
+    end
+    if s.State=='Opening' and not a.DeskDrawerOpened then
         local currentTime=now()
         if currentTime==nil then return end
         local elapsed=currentTime-(s.OpenStartTime or currentTime)
         if elapsed>=(s.OpenDuration or 1) then
             -- 在等待 Opened 快照期间也保持抽屉开到最后一帧。
             drawerAt(a,true)
-        elseif elapsed>=(s.RevealOffset or 0.8) then
-            if valid(a.DeskContent) and a.DeskContentReady then
-                a.DeskContent:SetVisibility(true,false)
-            end
+        elseif a.DeskContentFlightPending and not a.DeskContentRevealed
+            and elapsed>=(s.RevealOffset or 0.8) and a.DeskContentReady and valid(a.DeskContent) then
+            a.DeskContentRevealed=true
+            a.DeskContent:SetVisibility(true,false)
         end
+    end
+    if not a.DeskContentFlightPlayer and (s.State~='Opening' or a.DeskDrawerOpened) then
+        stopTimer(a)
     end
 end
 
@@ -341,6 +380,7 @@ function P.End(a)
         end
     end
     stopTimer(a)
+    clearContentFlight(a)
     closeUI(a); stopSequence(a)
 end
 

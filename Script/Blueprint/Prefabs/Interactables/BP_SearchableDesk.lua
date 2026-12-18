@@ -1,6 +1,8 @@
 -- 课桌蓝图 Lua 入口。服务端通过 DeskSearchService 管理开桌，
 -- 客户端把同步状态交给 DeskPresentation 播放动画和音效，并更新交互焦点。
 ---@class BP_SearchableDesk_C:ActivityBaseActor
+---@field DeskContentFlightSequence UActorSequenceComponent
+---@field DeskContentMotion USceneComponent
 ---@field DeskContent UStaticMeshComponent
 ---@field DeskOpenSequence UActorSequenceComponent
 ---@field DeskOpenSound UAkAudioEvent
