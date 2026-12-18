@@ -43,10 +43,14 @@ local function publish(point, snapshot, reason, now)
         or (phase=='Failed' and 'Failed') or nil
     local runId=snapshot and snapshot.InstanceId
     local ratio=snapshot and snapshot.ChargePercent
+    local fractions=snapshot and snapshot.WaveStartFractions
+    local reached=snapshot and snapshot.ReachedWaves
     local previous=point.DefenseHUDState
     if not previous or previous.CountText~=text or previous.Percent~=ratio or previous.Phase~=phase
-        or previous.RunId~=runId or previous.Event~=event then
-        point:SetDefenseHUDState({Phase=phase,RunId=runId,CountText=text,Percent=ratio,Event=event})
+        or previous.RunId~=runId or previous.Event~=event
+        or previous.WaveStartFractions~=fractions or previous.ReachedWaves~=reached then
+        point:SetDefenseHUDState({Phase=phase,RunId=runId,CountText=text,Percent=ratio,Event=event,
+            WaveStartFractions=fractions,ReachedWaves=reached})
     end
 end
 function M.Start(gm, point, instanceId, count)
@@ -80,7 +84,8 @@ function M.Start(gm, point, instanceId, count)
                 point.DefenseStatusText='自动推进已停止，需重开遭遇'
                 local previous=point.DefenseHUDState or {}
                 point:SetDefenseHUDState({Phase='Stopped',RunId=previous.RunId,CountText=point.DefenseStatusText,
-                    Percent=previous.Percent})
+                    Percent=previous.Percent,WaveStartFractions=previous.WaveStartFractions,
+                    ReachedWaves=previous.ReachedWaves})
             end
             M.Stop(gm);return
         end
@@ -95,7 +100,8 @@ function M.Start(gm, point, instanceId, count)
                 point.DefenseStatusText='等待玩家重连'
                 local previous=point.DefenseHUDState or {}
                 point:SetDefenseHUDState({Phase='Paused',RunId=previous.RunId,CountText=point.DefenseStatusText,
-                    Percent=previous.Percent})
+                    Percent=previous.Percent,WaveStartFractions=previous.WaveStartFractions,
+                    ReachedWaves=previous.ReachedWaves})
             end
             return
         end

@@ -72,7 +72,7 @@ function WBP_HospitalShopItem:OnLockClicked()
     if self.OwnerShop then self.OwnerShop:OnLockClicked(self.CommodityData) end
 end
 
--- 同一商品widget复用为常驻矮卡与随机长卡，文字保持原字号、图片保持比例。
+-- 根据商品区分配的卡片高度调整图片和底部信息，不拉伸文字或商品图。
 function WBP_HospitalShopItem:SetCardHeight(Height)
     local function Box(Name, X, Y, W, H)
         local Slot = self:GetWidgetFromName(Name).Slot
@@ -85,8 +85,8 @@ function WBP_HospitalShopItem:SetCardHeight(Height)
     local Special = self.CommodityData and self.CommodityData.IsSpecialOffer
         and (self.CommodityData.OriginalPrice or 0) > (self.CommodityData.Price or 0)
     local ArtHeight = Height - (Special and 174 or 155)
-    Box("Text_Name", 18, 12, Height > 228 and 224 or 304, 36)
-    Box("Text_Category", 18, 49, Height > 228 and 224 or 304, 30)
+    Box("Text_Name", 18, 12, self.bDaily and 224 or 304, 36)
+    Box("Text_Category", 18, 49, self.bDaily and 224 or 304, 30)
     Box("Img_IconBackground", 18, 85, 304, ArtHeight)
     Box("Scale_Icon", 18, 85, 304, ArtHeight)
     Box("Text_IconPlaceholder", 18, 85 + (ArtHeight - 32) / 2, 304, 32)

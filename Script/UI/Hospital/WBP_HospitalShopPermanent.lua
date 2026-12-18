@@ -1,9 +1,6 @@
 ---@class WBP_HospitalShopPermanent_C:UUserWidget
----@field Btn_All UButton
 ---@field Btn_Next UButton
 ---@field Btn_Previous UButton
----@field Btn_Supply UButton
----@field Btn_Weapon UButton
 ---@field ShopDetail WBP_CommodityIntro_C
 ---@field ShopItem_1 WBP_HospitalShopItem_C
 ---@field ShopItem_2 WBP_HospitalShopItem_C
@@ -20,20 +17,5 @@ local SharedPage = UGCGameSystem.UGCRequire("Script.UI.Hospital.HospitalShopPage
 local Page = {}
 for Key, Value in pairs(SharedPage) do Page[Key] = Value end
 
-function Page:Construct()
-    if not self.bInitDoOnce then
-        self.Btn_All.OnClicked:Add(self.OnAllClicked, self)
-        self.Btn_Weapon.OnClicked:Add(self.OnWeaponClicked, self)
-        self.Btn_Supply.OnClicked:Add(self.OnSupplyClicked, self)
-        for _, CategoryKey in ipairs({ "All", "Weapon", "Supply" }) do
-            local Key = CategoryKey
-            local Button = self["Btn_" .. Key]
-            Button.OnPressed:Add(function()
-                ugcprint("[HospitalShop] press category=" .. Key)
-            end, self)
-        end
-    end
-    SharedPage.Construct(self)
-end
 
 return Page

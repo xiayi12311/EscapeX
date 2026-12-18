@@ -52,10 +52,16 @@ function Session.New(config, instanceId, playerCount)
         total = total + count
     end
     local frozen = copy(config)
+    local chargeSeconds = frozen.Waves[#frozen.Waves].StartSeconds
+    local waveFractions = {}
+    for index, wave in ipairs(frozen.Waves) do
+        waveFractions[index] = string.format('%.9g', wave.StartSeconds / chargeSeconds)
+    end
     return setmetatable({Config = frozen, Difficulty = frozen.Difficulties[playerCount], InstanceId = instanceId,
         PlayerCount = playerCount, State = 'Idle', WaveIndex = 0, Serial = 0, Waves = waveStates,
         Pending = {}, Alive = {}, SeenEnemies = {}, PendingCount = 0, AliveCount = 0,
-        Generated = 0, Killed = 0, Total = total}, Session)
+        Generated = 0, Killed = 0, Total = total, ChargeSeconds = chargeSeconds,
+        WaveStartFractions = table.concat(waveFractions, ','), ReachedWaves = 0}, Session)
 end
 
 -- 拒绝倒退的服务端时间，避免重放时再次开放已处理的波次。
@@ -124,6 +130,12 @@ function Session:ConfirmSpawn(instanceId, waveIndex, token, enemyId)
     self.Pending[token] = nil
     self.PendingCount = self.PendingCount - 1
     self.Generated = self.Generated + 1
+    -- 按波次记录首刷；波次已开放但出生点被堵时，图标仍应显示未到达。
+    local wave = self.Waves[waveIndex]
+    if not wave.FirstSpawned then
+        wave.FirstSpawned = true
+        self.ReachedWaves = self.ReachedWaves + 2 ^ (waveIndex - 1)
+    end
     self.Alive[enemyId] = waveIndex
     self.SeenEnemies[enemyId] = true
     self.AliveCount = self.AliveCount + 1
@@ -172,13 +184,13 @@ end
 function Session:Snapshot()
     local charge = 0
     if self.CombatStartedAt then
-        local chargeSeconds = self.Config.Waves[#self.Config.Waves].StartSeconds
-        charge = math.max(0, math.min(1, ((self.EndedAt or self.LastTime) - self.CombatStartedAt) / chargeSeconds))
+        charge = math.max(0, math.min(1, ((self.EndedAt or self.LastTime) - self.CombatStartedAt) / self.ChargeSeconds))
     end
     return {InstanceId = self.InstanceId, Version = self.Config.Version, State = self.State,
         WaveIndex = self.WaveIndex, WaveCount = #self.Config.Waves, Total = self.Total, Generated = self.Generated,
         RemainingToGenerate = self.Total - self.Generated, RemainingEnemies = self.Total - self.Killed,
         PendingCount = self.PendingCount, AliveCount = self.AliveCount, ChargePercent = charge,
+        WaveStartFractions = self.WaveStartFractions, ReachedWaves = self.ReachedWaves,
         ReadyForVictory = self:_cleared(), StartedAt = self.StartedAt, ReadyAt = self.ReadyAt, EndedAt = self.EndedAt,
         Error = self.Error, ResultReason = self.ResultReason}
 end

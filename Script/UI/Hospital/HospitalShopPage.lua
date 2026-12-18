@@ -2,9 +2,6 @@
 local HospitalShopData = UGCGameSystem.UGCRequire("Script.UI.Hospital.HospitalShopData")
 
 local Stock = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DefenseShopStock")
-local CategoryKeys = { All = true, Weapon = true, Supply = true }
-local ActiveColor = { R = 1, G = 1, B = 1, A = 1 }
-local InactiveColor = { R = 0.28, G = 0.35, B = 0.45, A = 1 }
 local WBP_HospitalShop = { bInitDoOnce = false }
 
 -- 独立子页面共用行为；控件和页面状态各自独立。
@@ -163,27 +160,6 @@ function WBP_HospitalShop:Destruct()
 end
 
 function WBP_HospitalShop:ResetView()
-    self.CategoryKey = "All"
-    self:GetWidgetFromName("Text_SectionHint"):SetVisibility(ESlateVisibility.HitTestInvisible)
-    self:RenderPage(1)
-end
-
-function WBP_HospitalShop:OnAllClicked()
-    self:SetCategory("All")
-end
-
-function WBP_HospitalShop:OnWeaponClicked()
-    self:SetCategory("Weapon")
-end
-
-function WBP_HospitalShop:OnSupplyClicked()
-    self:SetCategory("Supply")
-end
-
-function WBP_HospitalShop:SetCategory(CategoryKey)
-    ugcprint("[HospitalShop] click category=" .. CategoryKey)
-    if not CategoryKeys[CategoryKey] then return end
-    self.CategoryKey = CategoryKey
     self:RenderPage(1)
 end
 
@@ -198,40 +174,37 @@ function WBP_HospitalShop:OnNextClicked()
 end
 
 function WBP_HospitalShop:RenderPage(RequestedPage)
-    local Goods = HospitalShopData.FilterCatalog(self.Catalog, 0, self.CategoryKey)
+    local Goods = HospitalShopData.FilterCatalog(self.Catalog, 0)
     local PageGoods, Page, PageCount = HospitalShopData.GetPage(Goods, RequestedPage, 6)
     self.CurrentGoods = Goods
     self.PageGoods = PageGoods
     self.CurrentPage = Page
     self.PageCount = PageCount
     self.SelectedCommodityData = nil
+    -- 以蓝图中的商品区高度分配两行，避免调整布局时还要同步改卡片高度。
+    local RowGap = 8
+    local Grid = assert(self:GetWidgetFromName("CP_ProductGrid"), "missing shop product grid")
+    local CardHeight = (Grid.Slot:GetSize().Y - RowGap) / 2
     for Index, Card in ipairs(self.Cards or {}) do
         local Data = PageGoods[Index] or nil
-        Card.Slot:SetPosition({ X = ((Index - 1) % 3) * 350, Y = Index <= 3 and 0 or 236 })
-        Card.Slot:SetSize({ X = 340, Y = 228 })
+        Card.Slot:SetPosition({ X = ((Index - 1) % 3) * 350, Y = Index <= 3 and 0 or CardHeight + RowGap })
+        Card.Slot:SetSize({ X = 340, Y = CardHeight })
         Card:InitUI(Data, self, self:GetPurchaseState(Data))
-        Card:SetCardHeight(228)
+        Card:SetCardHeight(CardHeight)
         Card:SetVisibility(Data and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Hidden)
     end
-    self.Btn_All:SetBackgroundColor(self.CategoryKey == "All" and ActiveColor or InactiveColor)
-    self.Btn_Weapon:SetBackgroundColor(self.CategoryKey == "Weapon" and ActiveColor or InactiveColor)
-    self.Btn_Supply:SetBackgroundColor(self.CategoryKey == "Supply" and ActiveColor or InactiveColor)
     self.Btn_Previous:SetIsEnabled(Page > 1)
     self.Btn_Next:SetIsEnabled(Page > 0 and Page < PageCount)
     self:GetWidgetFromName("Text_Page"):SetText(tostring(Page) .. " / " .. tostring(PageCount))
     local Count = #Goods
-    self:GetWidgetFromName("Text_SectionHint"):SetText("共 " .. tostring(Count) .. " 件 · 每页 6 件")
-    local Footer = "常驻供应 · 随时补给"
-    if Count == 0 then
-        Footer = self.CategoryKey == "All" and "暂无商品" or "该分类暂无商品"
-    end
+    local Footer = Count > 0 and ("共 " .. tostring(Count) .. " 件 · 每页 6 件") or "暂无商品"
     self:GetWidgetFromName("Text_Footer"):SetText(Footer)
     local First
     for Index, Data in ipairs(PageGoods) do if Data and not First then First = Index end end
     if First then self:OnCommoditySelected(PageGoods[First], self.Cards[First])
     else self.ShopDetailView:InitUI(nil, self:GetPurchaseState(nil), self) end
-    ugcprint(string.format("[HospitalShop] shop=Permanent category=%s page=%d/%d total=%d visible=%d",
-        self.CategoryKey, Page, PageCount, Count, #PageGoods))
+    ugcprint(string.format("[HospitalShop] shop=Permanent page=%d/%d total=%d visible=%d",
+        Page, PageCount, Count, #PageGoods))
 end
 
 function WBP_HospitalShop:OnCommoditySelected(Data, SelectedCard)

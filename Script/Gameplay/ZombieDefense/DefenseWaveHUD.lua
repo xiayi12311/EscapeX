@@ -85,10 +85,15 @@ local function updateDefenseStage(c)
     end
     local count=stage and stage.CountText
     local percent=stage and stage.Percent
-    if stageId==c.stageId and count==c.count and percent==c.percent then return end
+    local fractions=stage and stage.WaveStartFractions
+    local reached=stage and stage.ReachedWaves
+    if stageId==c.stageId and count==c.count and percent==c.percent
+        and fractions==c.fractions and reached==c.reached then return end
     c.stageId,c.count,c.percent=stageId,count,percent
+    c.fractions,c.reached=fractions,reached
     GlobalHUD.SetStage(c.pc, StageKey, stage and {Priority=20, Title='守住装置',
-        CountText=count, Percent=percent, HideHint=true} or nil, true)
+        CountText=count, Percent=percent, HideHint=true,
+        MarkerFractions=fractions, ReachedMarkers=reached} or nil, true)
 end
 
 -- 更新守点阶段和原有独立的 Boss 血条。

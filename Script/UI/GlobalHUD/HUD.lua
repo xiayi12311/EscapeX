@@ -121,6 +121,37 @@ local function updateStageHint(view, stage, now)
     view.controls.ProgressHint:SetVisibility(hint~='' and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
 end
 
+-- 将权威快照映射到进度条内的归一化锚点。nil 表示其他阶段没有标记，需收起标记层。
+local function updateStageMarkers(view, fractions, reached)
+    local controls=view.controls
+    local layer=controls.StageMarkerLayer
+    if not valid(layer) then
+        if fractions and not view.missingMarkerLayer then
+            ugcprint('[GlobalHUD] Missing StageMarkerLayer')
+            view.missingMarkerLayer=true
+        end
+        return
+    end
+    if fractions==view.markerFractions and reached==view.reachedMarkers then return end
+    view.markerFractions,view.reachedMarkers=fractions,reached
+    layer:SetVisibility(fractions and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    if not fractions then return end
+    local pending=assert(controls.StageMarkerPendingStyle, '[GlobalHUD] Missing StageMarkerPendingStyle')
+    local confirmed=assert(controls.StageMarkerReachedStyle, '[GlobalHUD] Missing StageMarkerReachedStyle')
+    for index=0,layer:GetChildrenCount()-1 do layer:GetChildAt(index):SetVisibility(ESlateVisibility.Collapsed) end
+    local index=0
+    for coordinate in string.gmatch(fractions, '[^,]+') do
+        local marker=assert(layer:GetChildAt(index), '[GlobalHUD] Missing marker slot '..(index+1))
+        local ratio=assert(tonumber(coordinate), '[GlobalHUD] Invalid marker coordinate '..coordinate)
+        local anchors=marker.Slot:GetAnchors()
+        marker.Slot:SetAnchors({Minimum={X=ratio,Y=anchors.Minimum.Y},Maximum={X=ratio,Y=anchors.Maximum.Y}})
+        local isReached=math.floor(reached / 2 ^ index) % 2 == 1
+        marker:SetBrush((isReached and confirmed or pending):GetBrush())
+        marker:SetVisibility(ESlateVisibility.HitTestInvisible)
+        index=index+1
+    end
+end
+
 -- 应用当前优先级最高的阶段。计数和进度条只在阶段内容更新时重画。
 local function updateStage(view, now)
     local stage, stageKey
@@ -135,6 +166,8 @@ local function updateStage(view, now)
     view.lastStage=stage
     local w=view.controls
     w.PanelLayout:SetVisibility(stage and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    local showMarkers=stage and not stage.TitleOnly and stage.Percent~=nil
+    updateStageMarkers(view,showMarkers and stage.MarkerFractions or nil,showMarkers and stage.ReachedMarkers or nil)
     if not stage then return end
     w.Title:SetText(stage.Title)
     w.CountText:SetText(stage.CountText or '')
@@ -264,6 +297,9 @@ function HUD.Begin(pc)
         end
         -- 部分 HUD 皮肤移除了计数分隔线，保留该装饰的皮肤才需要控制它的显隐。
         w.HeaderDivider=widget:GetWidgetFromName('HeaderDivider')
+        w.StageMarkerLayer=widget:GetWidgetFromName('StageMarkerLayer')
+        w.StageMarkerPendingStyle=widget:GetWidgetFromName('StageMarkerPendingStyle')
+        w.StageMarkerReachedStyle=widget:GetWidgetFromName('StageMarkerReachedStyle')
         view.controls=w
         updateGold(view)
         local fill=w.StageProgress.FillColorAndOpacity
