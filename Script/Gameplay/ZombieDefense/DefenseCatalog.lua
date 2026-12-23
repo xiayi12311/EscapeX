@@ -77,4 +77,27 @@ function Catalog.EncounterFor(actor)
     return Catalog.EncountersByMap[UGCGameSystem.GetCurrentLevel(actor, true)]
 end
 
+-- Shared by the client prompt and server shop transactions.
+function Catalog.CanUseShop(point, pawn)
+    local box = point.ShopInteractionBox
+    if not box or not KismetSystemLibrary.IsValid(box) then return false end
+    local eye = pawn:K2_GetActorLocation()
+    local center = box:K2_GetComponentLocation()
+    local x, y, z = eye.X-center.X, eye.Y-center.Y, eye.Z-center.Z
+    local extent = box:GetScaledBoxExtent()
+    local function outside(axis, limit)
+        return math.abs(x*axis.X + y*axis.Y + z*axis.Z) > limit
+    end
+    if outside(box:GetForwardVector(), extent.X) or outside(box:GetRightVector(), extent.Y)
+        or outside(box:GetUpVector(), extent.Z) then return false end
+
+    -- Keep the trace above the floor even when the anchor is at the root.
+    eye.Z = eye.Z + pawn.BaseEyeHeight
+    local target = point.InteractionPoint:K2_GetComponentLocation()
+    target.Z = math.max(target.Z, point:K2_GetActorLocation().Z + 90)
+    return not KismetSystemLibrary.LineTraceSingleForObjects(
+        pawn, eye, target, {0,1}, false, {pawn,point}, 0, {}, true,
+        {R=1,G=0,B=0,A=1}, {R=0,G=1,B=0,A=1}, 0)
+end
+
 return Catalog
