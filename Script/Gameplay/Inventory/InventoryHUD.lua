@@ -14,7 +14,6 @@ local NativePanelPaths = {
     '/Game/BluePrints/PC_Ver/UIBP/Expression/PCVer_ConsumeList_UIBP.PCVer_ConsumeList_UIBP_C',
     '/Game/BluePrints/ControlInput/NavigatorPanel.NavigatorPanel_C',
     '/Game/BluePrints/ControlInput/SurviveInfoPanel.SurviveInfoPanel_C',
-    '/Game/BluePrints/UI/Map/NewMiniMap.NewMiniMap_C',
 }
 
 -- 判断引擎对象是否仍然有效。
@@ -55,7 +54,7 @@ function HUD.Toggle(c)
     ugcprint('[SchoolInventory] Backpack panel opened')
 end
 
--- ****** 仅为名单中的原生控件添加隐藏层。小地图使用自己的控件类，设置按钮继续独立显示。 ******
+-- ****** 仅为与项目 HUD 冲突的原生控件添加隐藏层。 ******
 local function hideNativePanels(c)
     local classes = {}
     for _, path in ipairs(NativePanelPaths) do
