@@ -1,7 +1,7 @@
 -- 许可沿用 EscapeX 项目。共享交互按钮渲染文本和服务端进度，并把按下、抬起交给调用方。
 local Button = {}
 
--- 缓存圆角进度层和输入委托，每次入场从零进度开始。
+-- 缓存描边进度层和输入委托，每次入场从零进度开始。
 function Button:Construct()
     if self.Button_Interact then
         self.Button_Interact.OnPressed:Add(self.OnPressed, self)
@@ -20,9 +20,8 @@ function Button:Configure(owner, label)
     end
 end
 
--- 记录描边纹理中线的内距和半径，单位为纹理宽度的比例。
+-- 用描边中线而非底板外缘计算周长。中线距纹理外缘 6 像素，按画刷尺寸缩放。
 local outlineInset = 6 / 64
-local outlineCornerRadius = 17 / 64
 
 -- 将本地位置还原为以中心为原点的纹理坐标，抵消九宫格对直边的拉伸。
 local function outlineUV(offset, extent, sourceExtent, margin)
@@ -43,26 +42,18 @@ end
 local function sweepByLength(fraction, width, height, brush)
     if fraction >= 1 then return 1 end
     local imageWidth, imageHeight = brush.ImageSize.X, brush.ImageSize.Y
-    local radius = math.min(imageWidth, imageHeight) * outlineCornerRadius
     local halfWidth = width * 0.5 - imageWidth * outlineInset
     local halfHeight = height * 0.5 - imageHeight * outlineInset
-    local horizontal, vertical = halfWidth - radius, halfHeight - radius
-    local quarterArc = math.pi * radius * 0.5
-    local halfLength = 2 * (horizontal + vertical + quarterArc)
+    local verticalEnd = halfWidth + 2 * halfHeight
+    local halfLength = verticalEnd + halfWidth
     local mirrored = fraction > 0.5
     local distance = (mirrored and 1 - fraction or fraction) * 2 * halfLength
 
     local x, y
-    if distance <= horizontal then
+    if distance <= halfWidth then
         x, y = distance, halfHeight
-    elseif distance <= horizontal + quarterArc then
-        local radians = (distance - horizontal) / radius
-        x, y = horizontal + radius * math.sin(radians), vertical + radius * math.cos(radians)
-    elseif distance <= horizontal + quarterArc + 2 * vertical then
-        x, y = halfWidth, horizontal + quarterArc + vertical - distance
-    elseif distance <= halfLength - horizontal then
-        local radians = (distance - horizontal - quarterArc - 2 * vertical) / radius
-        x, y = horizontal + radius * math.cos(radians), -vertical - radius * math.sin(radians)
+    elseif distance <= verticalEnd then
+        x, y = halfWidth, halfHeight - (distance - halfWidth)
     else
         x, y = halfLength - distance, -halfHeight
     end
