@@ -132,7 +132,6 @@ function M.Setup(gm)
     gm.PaidReviveState = {ProductId=config(gm, 'ReviveProductId'), ItemId=config(gm, 'ReviveItemId'),
         NextId=0, Sessions={}, Trades={}}
     UGCPlayerPawnSystem.SetDefaultPlayerRespawnPointSelectionMethod(method, {X=0,Y=0,Z=0})
-    UGCCommoditySystem.RegBuyCMD('EscapeXPaidRevive', gm.PaidReviveState.ProductId, 1)
     UGCCommoditySystem.BuyUGCCommodityResultDelegate:Add(onBought, gm)
     UGCCommoditySystem.UseUGCCommodityResultDelegate:Add(onUsed, gm)
 end

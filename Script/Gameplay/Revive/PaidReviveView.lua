@@ -68,7 +68,7 @@ function M.Receive(controller, id, phase, deadline, price, message)
     end)
 end
 
--- 仅按服务端授权打开一次官方确认；客户端不向服务端声明支付成功。
+-- 使用服务端授权的商品 ID 打开官方确认，确保购买结果带回可匹配的商品编号。
 function M.Buy(controller, id, productId, price)
     if controller ~= UGCGameSystem.GetLocalPlayerController() then return end
     local view = controller.PaidReviveView
@@ -78,7 +78,7 @@ function M.Buy(controller, id, productId, price)
     if UGCCommoditySystem.GetSellingPriceAfterDiscount(productId) ~= price then
         ugcprint('[PaidRevive] 客户端商品售价校验失败 product='..productId); return
     end
-    UGCCommoditySystem.BuyUGCCommodity('EscapeXPaidRevive', '原地复活', '', '购买一张原地复活凭证', 1, price)
+    UGCCommoditySystem.BuyUGCCommodity2(productId, nil, '购买一张原地复活凭证', 1)
 end
 
 return M

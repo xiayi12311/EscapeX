@@ -20,7 +20,7 @@ local Catalog = {
     BoardInstallPrice = 15,
     SpawnRetrySeconds = 0.5,
     -- 保留官方燃气瓶弹药以兼容原生换弹；免占格配置位于 BP_UGCBackpack 的货币物品 ID 列表。
-    FlamethrowerReward = {WeaponItemId = 831105004, FuelItemId = 831309001, FuelCount = 1000, PickupRange = 210},
+    FlamethrowerReward = {WeaponItemId = 831105004, FuelItemId = 831309001, FuelCount = 600, PickupRange = 210},
     BossEncounters = {
         DefenseMainTest = {
             Level = 'UGCmap',
