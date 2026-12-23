@@ -165,7 +165,9 @@ function Drop.SyncCellComps(InCells)
                 or (Vis ~= ESlateVisibility.Collapsed and Vis ~= ESlateVisibility.Hidden)
             -- 背包格子还要看面板是否真的开着；道具栏格子是常驻 HUD，只看自身。
             local bContainerVisible = (Cell.OwnerPanel == nil) or bPanelVisible
-            local bVisible = (Rect ~= nil) and bSelfVisible and bContainerVisible
+            -- The shop must receive taps even after periodic slot repositioning.
+            local bVisible = not Drop.DragBlockReasons.DefenseShop
+                and (Rect ~= nil) and bSelfVisible and bContainerVisible
 
             local Src = Cell.SrcComp
             if Src ~= nil and UE.IsValid(Src) then
@@ -414,7 +416,8 @@ function Drop.RemoveDragBlock(InReason)
     end
     Drop.DragBlockReasons[InReason] = nil
     ugcprint('[BackpackDrop] 解除禁用：' .. tostring(InReason))
-    Drop.ApplyDragEnable(true)
+    Drop.ApplyDragEnable(not Drop.IsDragBlocked())
+    if InReason == 'DefenseShop' then Drop.SyncCellComps(Drop.CollectCells()) end
 end
 
 ---当前是否禁用起拖（只判断原因集合，集合为空即启用）

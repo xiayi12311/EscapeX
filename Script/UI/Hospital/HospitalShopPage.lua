@@ -17,10 +17,20 @@ function WBP_HospitalShop.AttachWidget(Owner, PanelName, AssetName, X, Y, Width,
     return Widget
 end
 
+-- Leave the full button rectangle as the only hit target, including its label.
+local function SetupPager(page, button, contentName, handler)
+    local content = page:GetWidgetFromName(contentName)
+    if content then content:SetVisibility(ESlateVisibility.HitTestInvisible) end
+    local slot = WidgetLayoutLibrary.SlotAsCanvasSlot(button)
+    if slot then slot:SetZOrder(10) end
+    button:SetVisibility(ESlateVisibility.Visible)
+    button.OnClicked:Add(handler, page)
+end
+
 function WBP_HospitalShop:Construct()
     if not self.bInitDoOnce then
-        self.Btn_Previous.OnClicked:Add(self.OnPreviousClicked, self)
-        self.Btn_Next.OnClicked:Add(self.OnNextClicked, self)
+        SetupPager(self, self.Btn_Previous, "CP_Btn_Previous", self.OnPreviousClicked)
+        SetupPager(self, self.Btn_Next, "CP_Btn_Next", self.OnNextClicked)
         self.bInitDoOnce = true
     end
 end

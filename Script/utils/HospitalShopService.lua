@@ -81,9 +81,7 @@ local function EnsureRound(PC)
     if not Config or type(Key) ~= "number" or Key < 0 or not UGCPlayerStateSystem.IsAlive(Key) then return end
     local Pawn = UGCGameSystem.GetPlayerPawnByPlayerController(PC)
     if not Valid(Pawn) or not Valid(Point.InteractionPoint) then return end
-    local A = Point.InteractionPoint:K2_GetComponentLocation()
-    local B = Pawn:K2_GetActorLocation()
-    if (A.X-B.X)^2 + (A.Y-B.Y)^2 + (A.Z-B.Z)^2 > Config.Range^2 then return end
+    if not Catalog.CanUseShop(Point, Pawn) then return end
 
     local Run, RoundID, Wave
     if Config.StandaloneLevel then

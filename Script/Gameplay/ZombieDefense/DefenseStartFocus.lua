@@ -58,7 +58,7 @@ local function nearbyShop(c, pawn)
             if config then
                 local at = point.InteractionPoint:K2_GetComponentLocation()
                 local distance = (origin.X-at.X)^2 + (origin.Y-at.Y)^2 + (origin.Z-at.Z)^2
-                if distance <= config.Range^2 and (not bestDistance or distance < bestDistance)
+                if Catalog.CanUseShop(point, pawn) and (not bestDistance or distance < bestDistance)
                     and c.widget:SetWorldAnchor(c.pc, at) then
                     best, bestDistance = point, distance
                 end
