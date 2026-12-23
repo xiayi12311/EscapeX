@@ -1,6 +1,7 @@
 local M = {}
 local current
 local ShopZOrder = 10000
+local Drop = UGCGameSystem.UGCRequire('Script.UI.Backpack.BackpackDrop')
 
 local function valid(object)
     return object ~= nil and KismetSystemLibrary.IsValid(object)
@@ -27,6 +28,7 @@ function M.Open(pc)
             return
         end
         view.Widget = widget
+        Drop.AddDragBlock('DefenseShop')
         widget:AddToViewport(ShopZOrder)
         UGCGameSystem.SetMouseCursorShowState(true)
         widget:OnOpen()
@@ -37,6 +39,7 @@ function M.Close(pc)
     local view = current
     if not view or (pc and view.Controller ~= pc) then return end
     current = nil
+    if view.Widget then Drop.RemoveDragBlock('DefenseShop') end
     if valid(view.Widget) then
         view.Widget:SetVisibility(ESlateVisibility.Collapsed)
         view.Widget:RemoveFromParent()
