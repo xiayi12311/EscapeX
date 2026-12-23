@@ -178,6 +178,8 @@ function M.Update()
         elseif reward then
             label = c.rewardPending and '拾取中' or '拾取火焰喷射器'
             anchor = point.FlamethrowerDisplay
+        elseif Start.IsCharging(point) then
+            label = Start.Config.ChargingLabel
         else
             label = point.DefenseStarted and Start.Config.StartedLabel or
                 (c.pending and Start.Config.PendingLabel or (c.error and ('启动失败: '..c.error) or Start.Config.Label))

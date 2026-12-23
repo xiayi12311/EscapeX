@@ -1,4 +1,4 @@
--- 守点攻板和翻窗状态机。这里只安排挥爪，实际扣板由服务端技能命中帧触发。
+-- 守点攻板和翻窗状态机。这里只安排挥爪与翻窗，耐久由守点服务按挥爪节奏结算。
 local Assault = {}
 Assault.__index = Assault
 
@@ -12,12 +12,14 @@ local function config(entry)
     positive(entry.DamagePerHit, 'INVALID_ASSAULT_DAMAGE')
     positive(entry.AttackRange, 'INVALID_ASSAULT_RANGE')
     positive(entry.SwingInterval, 'INVALID_SWING_INTERVAL')
+    positive(entry.SwingDamageDelay, 'INVALID_SWING_DAMAGE_DELAY')
+    assert(entry.SwingDamageDelay < entry.SwingInterval, 'SWING_DAMAGE_DELAY_EXCEEDS_INTERVAL')
     positive(entry.ClimbSeconds, 'INVALID_CLIMB_SECONDS')
     positive(entry.EntryLockSeconds, 'INVALID_ENTRY_LOCK_SECONDS')
     assert(entry.EntryLockSeconds <= entry.ClimbSeconds, 'ENTRY_LOCK_EXCEEDS_CLIMB')
     positive(entry.MaxAttackers, 'INVALID_MAX_ATTACKERS', true)
     return {DamagePerHit = entry.DamagePerHit, AttackRange = entry.AttackRange,
-        SwingInterval = entry.SwingInterval,
+        SwingInterval = entry.SwingInterval, SwingDamageDelay = entry.SwingDamageDelay,
         ClimbSeconds = entry.ClimbSeconds, EntryLockSeconds = entry.EntryLockSeconds, MaxAttackers = entry.MaxAttackers}
 end
 

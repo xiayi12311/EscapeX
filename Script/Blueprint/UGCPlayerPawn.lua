@@ -6,11 +6,51 @@ local Flight = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMFlight')
 local InventoryConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryConfig')
 local WeaponDamage = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.SchoolWeaponDamage')
 local UGCPlayerPawn = {EscapeXGMFlight = false}
+local WaterSplashEffect = '/Game/Arts_Effect/ParticleSystems/Share/P_Water_down_01.P_Water_down_01'
+local WaterSplashMinFallSpeed = 120
+local waterSplash
+
+-- 处理原生触水边沿。一次入水只播一次，普通涉水和持续游泳不播。
+local function onTouchWater(pawn, entering)
+    if not entering then
+        pawn.WaterSplashTouching = false
+        return
+    end
+    if pawn.WaterSplashTouching then return end
+    pawn.WaterSplashTouching = true
+    if not pawn.CharacterMovement:IsFalling() and pawn:GetVelocity().Z > -WaterSplashMinFallSpeed then return end
+    local water = pawn.swimComponet:GetWaterObject()
+    if not UE.IsValid(water) then
+        ugcprint('[SchoolWater] Native water object unavailable for splash')
+        return
+    end
+    local position, surface = pawn:K2_GetActorLocation(), water:K2_GetActorLocation()
+    position.Z = surface.Z + water.WaterSufaceOffset
+    UGCGameSystem.SpawnEmitterAtLocation(pawn, waterSplash, position,
+        {Pitch=0,Yaw=0,Roll=0}, {X=1,Y=1,Z=1}, true)
+end
+
+-- 在有画面的端订阅触水委托，粒子不走额外的网络 RPC。
+local function bindWaterSplash(pawn)
+    if KismetSystemLibrary.IsDedicatedServer(pawn) then return end
+    local swim = pawn.swimComponet
+    if not UE.IsValid(swim) or not swim.OnPlayerTouchWater then
+        ugcprint('[SchoolWater] Native water delegate unavailable')
+        return
+    end
+    if not UE.IsValid(waterSplash) then waterSplash = UE.LoadObject(WaterSplashEffect) end
+    if not UE.IsValid(waterSplash) then
+        ugcprint('[SchoolWater] Splash particle unavailable: ' .. WaterSplashEffect)
+        return
+    end
+    swim.OnPlayerTouchWater:Add(onTouchWater, pawn)
+    pawn.WaterSplashSwim = swim
+end
 
 function UGCPlayerPawn:ReceiveBeginPlay()
     self.bVaultIsOpen = true
-    self.IsOpenShovelAbility = true
     UGCPlayerPawn.SuperClass.ReceiveBeginPlay(self)
+    bindWaterSplash(self)
     local Loadout = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestLoadout')
     Loadout.Schedule(self)
     WeaponDamage.Bind(self)
@@ -60,6 +100,10 @@ function UGCPlayerPawn:SetCurrentProp(itemId)
 end
 
 function UGCPlayerPawn:ReceiveEndPlay(Reason)
+    if UE.IsValid(self.WaterSplashSwim) then
+        self.WaterSplashSwim.OnPlayerTouchWater:Remove(onTouchWater, self)
+        self.WaterSplashSwim = nil
+    end
     Flight.StopInput(self)
     WeaponDamage.Clear(self)
     if self.EscapeXGMAmmoTimer then

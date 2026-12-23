@@ -3,7 +3,7 @@ local Delivery = UGCGameSystem.UGCRequire('Script.utils.HospitalShopDelivery')
 local Team = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTeamPolicy')
 local Equipment = {}
 
--- 发布仍可领取的队员列表。客户端只用它决定交互提示和箱顶展示。
+-- 发布仍可领取的队员列表，供拾取提示与箱顶奖励光效使用。
 local function publish(run)
     local keys = {}
     for key in pairs(run.FlamethrowerClaims) do keys[#keys + 1] = key end
@@ -11,7 +11,7 @@ local function publish(run)
     run.StartPoint:SetDefenseRewardState({RunId = run.Session.InstanceId, Keys = keys})
 end
 
--- 在第五波之前记录当时在线且存活的参战者。计划中的物品和数量以服务端配置为准。
+-- 充能完成时记录在线且存活的参战者，发放内容由服务端配置决定。
 function Equipment.Unlock(gm, encounterId, run, config)
     run.FlamethrowerClaims = {}
     local gun = UGCItemSystemV2.GetConfigItemHandleCDO(config.WeaponItemId)

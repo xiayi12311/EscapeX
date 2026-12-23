@@ -2,7 +2,7 @@
 local World = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWorldPoints')
 local Catalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 local M = {}
-M.Config = {Range = 350, Label = '启动充能装置', StartedLabel = '已启动', PendingLabel = '启动中'}
+M.Config = {Range = 350, Label = '启动充能装置', StartedLabel = '已启动', ChargingLabel = '装置充能中', PendingLabel = '启动中'}
 local serial = 0
 local function valid(o) return o ~= nil and KismetSystemLibrary.IsValid(o) end
 function M.InRange(point, pawn)
@@ -112,6 +112,13 @@ local function rewardInRange(point, pawn)
     return (a.X-b.X)^2 + (a.Y-b.Y)^2 + (a.Z-b.Z)^2 <= range^2
 end
 
+-- 使用与充能条相同的快照决定是否显示充能提示；满格后由领取名单决定提示。
+function M.IsCharging(point)
+    local state = point.DefenseHUDState
+    return point.DefenseStarted and state and (state.Phase == 'Preparing' or state.Phase == 'Fighting')
+        and state.Percent < 1
+end
+
 -- 从客户端的装置快照中取得可领取的局次。真实发放时服务端还要复核这些条件。
 function M.RewardRunId(point, pawn, key)
     if not valid(point) or not point.Enabled or not rewardInRange(point, pawn) then return nil end
@@ -133,7 +140,7 @@ function M.RequestReward(controller, point, runId)
     local gm = UGCGameSystem.GetGameMode()
     local service = valid(gm) and gm.ZombieDefenseService
     local run = service and not service.Closed and service.Runs[Catalog.EncounterFor(point)]
-    if not run or run.StartPoint ~= point or run.Session.InstanceId ~= runId or run.Session.State == 'Failed' then
+    if not run or run.StartPoint ~= point or run.Session.InstanceId ~= runId or not run.Session:IsChargeComplete() then
         return false, 'REWARD_UNAVAILABLE'
     end
     local key = UGCGameSystem.GetPlayerKeyByPlayerController(controller)

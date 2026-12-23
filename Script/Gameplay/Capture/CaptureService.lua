@@ -580,11 +580,14 @@ function Service.StartCapture(gm, monster, target)
         return valid(monster.Mesh) and monster.Mesh:DoesSocketExist(socket)
     end)
     if not (okSocket and exists) then return false, 'CARRY_SOCKET_MISSING' end
+    -- 只对逃往体育馆阶段生成的班主任取消等待，不影响教室里的抓捕。
+    local gymRun = gm.Class2GymRun
+    local immediateStruggle = gymRun and gymRun.Teacher == monster
     local started, sessionId = m:StartSession(key, monster, {
         PickupDuration = HT.config(monster, 'HTPickupDuration'),
         PutDownDuration = HT.config(monster, 'HTPutDownDuration'),
         EscortTimeout = HT.config(monster, 'HTEscortTimeout'),
-        ImprisonDuration = HT.config(monster, 'HTImprisonDuration'),
+        ImprisonDuration = immediateStruggle and 0 or HT.config(monster, 'HTImprisonDuration'),
         StruggleInterval = HT.config(monster, 'HTStruggleInterval'),
         EscortSpeed = HT.config(monster, 'HTEscortSpeed'),
         ArriveRadius = HT.config(monster, 'HTArriveRadius'),

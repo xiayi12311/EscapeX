@@ -43,15 +43,14 @@ function Point:RefreshChargeDisplay()
     self.ChargePercent = percent
 end
 
--- 在拥有画面的端应用已同步的装置信息。组件自带模型和粒子资产，迟加入也能恢复。
+-- 仅用领取名单控制奖励光效；喷射器模型独立常驻。
 function Point:OnRep_DefenseRewardState()
     if KismetSystemLibrary.IsDedicatedServer(self) then return end
     local keys = self.DefenseRewardState.Keys
     local showing = keys ~= nil and #keys > 0
     if self.RewardVisible == showing then return end
     self.RewardVisible = showing
-    local model, light = self.FlamethrowerDisplay, self.RewardLight
-    if UE.IsValid(model) then model:SetVisibility(showing, false) end
+    local light = self.RewardLight
     if UE.IsValid(light) then
         light:SetVisibility(showing, false)
         if showing then light:Activate(true) else light:Deactivate() end
@@ -77,6 +76,9 @@ function Point:ReceiveBeginPlay()
     for _, name in ipairs({'ChargeDisplay', 'FlamethrowerDisplay', 'RewardLight'}) do
         local component = self[name]
         if UE.IsValid(component) then component:SetCollisionEnabled(ECollisionEnabled.NoCollision) end
+    end
+    if not KismetSystemLibrary.IsDedicatedServer(self) and UE.IsValid(self.FlamethrowerDisplay) then
+        self.FlamethrowerDisplay:SetVisibility(true, false)
     end
     self:RefreshChargeDisplay()
     self:OnRep_DefenseRewardState()

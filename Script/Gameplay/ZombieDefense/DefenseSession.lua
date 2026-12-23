@@ -180,11 +180,18 @@ function Session:ResolveFrame(now, deaths, teamFailed, deferVictory)
     return accepted
 end
 
+-- 判断服务端充能时间是否已经走满，不依赖波次是否已经开始或刷出怪物。
+function Session:IsChargeComplete()
+    return self.State ~= 'Failed' and self.CombatStartedAt ~= nil
+        and (self.EndedAt or self.LastTime) >= self.CombatStartedAt + self.ChargeSeconds
+end
+
 -- 返回作战统计与充能显示数据。充能只取服务端战斗时间和最后一波开始时间。
 function Session:Snapshot()
     local charge = 0
     if self.CombatStartedAt then
-        charge = math.max(0, math.min(1, ((self.EndedAt or self.LastTime) - self.CombatStartedAt) / self.ChargeSeconds))
+        charge = self:IsChargeComplete() and 1
+            or math.max(0, math.min(1, ((self.EndedAt or self.LastTime) - self.CombatStartedAt) / self.ChargeSeconds))
     end
     return {InstanceId = self.InstanceId, Version = self.Config.Version, State = self.State,
         WaveIndex = self.WaveIndex, WaveCount = #self.Config.Waves, Total = self.Total, Generated = self.Generated,

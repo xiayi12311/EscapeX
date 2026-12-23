@@ -74,14 +74,9 @@ local function updateDefenseStage(c)
                 if not finished and (not stage or id<stageId) then
                     stage,stageId=data,id
                 end
-                c.showGold = true
                 showDefenseEvent(c,id,data)
             end
         end
-    end
-    if c.showGold then
-        local state=UGCGameSystem.GetLocalPlayerState()
-        if valid(state) then GlobalHUD.SetGold(c.pc,state.SchoolGold) end
     end
     local count=stage and stage.CountText
     local percent=stage and stage.Percent
@@ -96,10 +91,19 @@ local function updateDefenseStage(c)
         MarkerFractions=fractions, ReachedMarkers=reached} or nil, true)
 end
 
--- 更新守点阶段和原有独立的 Boss 血条。
+-- 从追逐的服务端完成快照解锁金币栏，独立于防守装置，也支持晚加入。
+local function updateGold(c)
+    local gs = UGCGameSystem.GetGameState()
+    local progress = valid(gs) and gs.GymChaseProgress
+    local state = progress and progress.Phase == 'Complete' and UGCGameSystem.GetLocalPlayerState()
+    GlobalHUD.SetGold(c.pc, valid(state) and state.SchoolGold or nil)
+end
+
+-- 更新金币栏、守点阶段和独立的 Boss 血条。
 function M.Update()
     local c = current
     if not c then return end
+    updateGold(c)
     updateDefenseStage(c)
     if not valid(c.widget) then return end
     local bossPercent = bossHealthPercent(c)

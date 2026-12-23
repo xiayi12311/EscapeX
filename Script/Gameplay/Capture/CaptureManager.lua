@@ -399,7 +399,8 @@ function Manager:_enter(s, state, now)
         s.putUntil = now + option(self, s.options, 'PutDownDuration')
     elseif state == 'Imprisoned' then
         s.unlockAt = now + option(self, s.options, 'ImprisonDuration')
-        s.struggle, s.ready, s.lastPressAt = 0, false, nil
+        -- 零等待的会话首次发布被绑状态时就能挣脱，不必等下一次服务端更新。
+        s.struggle, s.ready, s.lastPressAt = 0, s.unlockAt == now, nil
         s.struggleUpdatedAt = now
         s.bound = true
         -- The carrier is finished with this session and goes back to patrolling, so it

@@ -166,7 +166,8 @@ function Adapter.PrepareBoardAttack(profile)
     return {Class = class, Slot = profile.Slot}
 end
 
-function Adapter.StartBoardAttack(actor, window, plan, impact)
+-- 启动挥爪表现，耐久由守点服务独立结算。
+function Adapter.StartBoardAttack(actor, window, plan)
     local binding = bindings[actor]
     if not binding or binding.Vault or not KismetSystemLibrary.IsValid(actor)
         or not UGCGenericCharacterSystem.IsAlive(actor) then
@@ -189,10 +190,8 @@ function Adapter.StartBoardAttack(actor, window, plan, impact)
     actor.CharacterMovement:StopMovementImmediately()
     controller:SetControlRotation(facing)
     if not actor:K2_SetActorRotation(facing, false) then return false, 'BOARD_ATTACK_FACING_FAILED' end
-    skill.DefenseBoardImpact = impact
     skill:ActivateSkill()
     if not skill:IsActivating() then
-        skill.DefenseBoardImpact = nil
         return false, 'BOARD_ATTACK_ACTIVATION_FAILED'
     end
     return true
@@ -202,7 +201,6 @@ function Adapter.StopBoardAttack(actor, release)
     local binding = bindings[actor]
     local skill = binding and binding.BoardAttack
     if not skill or not KismetSystemLibrary.IsValid(actor) then return end
-    skill.DefenseBoardImpact = nil
     if skill:IsActivating() then skill:DeActivateSkill(vaultInterruptReason) end
     if release then
         UGCPersistEffectSystem.RemoveSkillInstance(actor, skill)
@@ -464,19 +462,6 @@ function Adapter.InstallEligible(context, playerKey, actor, range)
     return pawn
 end
 
--- Match the window interaction's WorldStatic and WorldDynamic object filter.
-local obstructionTypes = {0, 1}
-local function clearBoardContact(enemy, window, from, to)
-    local ignored = {enemy, window}
-    local view = window.DefenseBoardView
-    if view then
-        for _, board in pairs(view.Boards) do ignored[#ignored + 1] = board end
-    end
-    return not KismetSystemLibrary.LineTraceSingleForObjects(
-        enemy, from, to, obstructionTypes, false, ignored, 0, {}, true,
-        {R=1,G=0,B=0,A=1}, {R=0,G=1,B=0,A=1}, 0)
-end
-
 local function windowGeometry(actor, pointId)
     local outside = actor.OutsideApproach:K2_GetComponentLocation()
     local inside = actor.InsideLanding:K2_GetComponentLocation()
@@ -506,7 +491,7 @@ function Adapter.PrepareTargeting(windows, config, vaults, assault)
     if not navigation or not navigation.GetPathLength then
         return nil, 'ZOMBIE_NAV_QUERY_UNAVAILABLE'
     end
-    local entries = {}
+    local entries, boardApproaches = {}, {}
     for _, actor in ipairs(windows) do
         local pointId = KismetSystemLibrary.GetPathName(actor)
         local geometry, reason = windowGeometry(actor, pointId)
@@ -528,8 +513,9 @@ function Adapter.PrepareTargeting(windows, config, vaults, assault)
             return nil, 'WINDOW_BOARD_APPROACH_OFF_NAVIGATION: ' .. pointId
         end
         entries[#entries + 1] = {PointId=pointId, Window=geometry, Actor=actor, Vault=vault, BoardApproach=ground}
+        boardApproaches[pointId] = ground
     end
-    return {PathLength=navigation.GetPathLength, Windows=entries, RepathSeconds=config.RepathSeconds,
+    return {PathLength=navigation.GetPathLength, Windows=entries, BoardApproaches=boardApproaches, RepathSeconds=config.RepathSeconds,
         WindowStopRadius=config.WindowStopRadius}
 end
 
@@ -633,31 +619,6 @@ function Adapter.UpdateTargeting(plan, actors, dying, now, barricade, vaults)
     return true
 end
 
--- 按实际板槽的碰撞盒测距。起手和命中帧共用此检查，避免在触及木板前空挥。
-local function boardInReach(enemy, window, board, at, range)
-    if not KismetSystemLibrary.IsValid(board) then return false end
-    local box = board.BoardCollision
-    local center, extent = box:K2_GetComponentLocation(), box:GetScaledBoxExtent()
-    local yaw = math.rad(box:K2_GetComponentRotation().Yaw)
-    local x, y = math.cos(yaw), math.sin(yaw)
-    local dx, dy = at.X-center.X, at.Y-center.Y
-    local function clamp(value, size) return math.max(-size, math.min(size, value)) end
-    local depth = clamp(dx*x+dy*y, extent.X)
-    local side = clamp(-dx*y+dy*x, extent.Y)
-    local target = {X=center.X+depth*x-side*y, Y=center.Y+depth*y+side*x,
-        Z=center.Z+clamp(at.Z-center.Z,extent.Z)}
-    return (target.X-at.X)^2+(target.Y-at.Y)^2+(target.Z-at.Z)^2 <= range^2
-        and clearBoardContact(enemy, window, at, target)
-end
-
--- 在命中帧重新检查外侧位置、距离和遮挡。
-function Adapter.HasBoardImpactContact(enemy, window, board, range)
-    if not KismetSystemLibrary.IsValid(enemy) or not UGCGenericCharacterSystem.IsAlive(enemy) then return false end
-    local geometry = windowGeometry(window, KismetSystemLibrary.GetPathName(window))
-    local at = enemy:K2_GetActorLocation()
-    return geometry and geometry.Exterior(at) and boardInReach(enemy, window, board, at, range) or false
-end
-
 -- 收集当前可攻击木板或进入翻越队列的活体僵尸。
 function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeting, vaults)
     assert(type(barricade) == 'table', 'MISSING_BARRICADE')
@@ -671,9 +632,8 @@ function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeti
         local geometry, reason = windowGeometry(actor, window.PointId)
         if not geometry then return nil, reason end
         local passable = #window.Boards == 0
-        local view = actor.DefenseBoardView
-        local board = not passable and view and view.Boards[window.VisualSlots[1]]
         local vaultPlan = vaults and vaults[window.PointId]
+        local boardAnchor = vaultPlan and {X = geometry.Board.X, Y = geometry.Board.Y, Z = vaultPlan.Geometry.Outside.Z}
         local found = {}
         for enemyId, actor in pairs(actors) do
             -- A zombie already queued as dead this frame is a corpse even if
@@ -684,12 +644,16 @@ function Adapter.CollectBoardContacts(barricade, actors, assault, dying, targeti
                 and KismetSystemLibrary.IsValid(actor)
                 and UGCGenericCharacterSystem.IsAlive(actor) then
                 local at = actor:K2_GetActorLocation()
-                if at and geometry.Exterior(at) then
-                    if passable and vaultPlan and nearAnchor(actor,vaultPlan.Geometry.Outside,
-                            vaultPlan.StartRadius,vaultPlan.FootTolerance)
-                        or board and boardInReach(actor, window.Actor, board, at, range) then
-                        found[#found + 1] = enemyId
-                    end
+                local swing = assault.Swings[enemyId]
+                local continuing = not passable and swing and swing.PointId == window.PointId
+                    and binding and boardAttackActive(binding)
+                -- 使用导航的停步点限制起手，避免僵尸还没走近就开始挥爪。
+                local attackAnchor = targeting and targeting.BoardApproaches[window.PointId] or boardAnchor
+                local attackRadius = targeting and targeting.WindowStopRadius or range
+                if continuing or (at and geometry.Exterior(at) and vaultPlan and
+                    ((passable and nearAnchor(actor, vaultPlan.Geometry.Outside, vaultPlan.StartRadius, vaultPlan.FootTolerance))
+                        or (not passable and nearAnchor(actor, attackAnchor, attackRadius, vaultPlan.FootTolerance)))) then
+                    found[#found + 1] = enemyId
                 end
             end
         end

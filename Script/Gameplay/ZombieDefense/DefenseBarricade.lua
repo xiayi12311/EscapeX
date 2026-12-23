@@ -42,6 +42,8 @@ function Barricade.New(windows)
         assert(not byId[pointId], 'DUPLICATE_WINDOW_ID: ' .. pointId)
         local window = {PointId = pointId, Actor = entry.Actor,
             Config = windowConfig(entry.Config), Boards = {}, VisualSlots = {}, InstalledSlots = {}, Installer = nil, Climbers = {}, CrossingCount = 0}
+        -- 用版本标识当前最外层板，隔离被拆掉后复用同一槽位的新板。
+        window.FrontBoardRevision = 0
         for slot = 1, window.Config.PreinstalledBoards do
             window.Boards[slot] = window.Config.BoardDurability
             window.VisualSlots[slot] = slot
@@ -221,6 +223,7 @@ function Barricade:Damage(pointId, amount, now)
     if remaining > 0 then
         window.Boards[1] = remaining
     else
+        window.FrontBoardRevision = window.FrontBoardRevision + 1
         table.remove(window.Boards, 1)
         table.remove(window.VisualSlots, 1)
         window.InstalledSlots[slot] = nil

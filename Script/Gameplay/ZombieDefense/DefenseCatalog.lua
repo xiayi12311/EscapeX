@@ -5,6 +5,7 @@ local Catalog = {
     Mode = Config,
     EncountersByMap = {ZombieTestMap = 'ZombieTest', UGCmap = 'DefenseMainTest'},
     StartingGold = 200,
+    DefenseGate = {Encounter = 'DefenseMainTest', Tag = 'EscapeX.DefenseGate'},
     -- 枪械由原生物品编号映射到实际伤害入口。榴弹配置为爆心伤害。
     WeaponDamage = {
         [831103001] = 120,
@@ -62,8 +63,8 @@ local Catalog = {
         },
     },
     BoardAssault = {
-        DamagePerHit = 40, AttackRange = 125, AttackApproachDistance = 85, ClimbSeconds = 3.0, MaxAttackers = 2,
-        SwingInterval = 1.6,
+        DamagePerHit = 40, AttackRange = 125, AttackApproachDistance = 65, ClimbSeconds = 3.0, MaxAttackers = 2,
+        SwingInterval = 1.6, SwingDamageDelay = 0.9,
     },
     Targeting = {ZombieTest = targeting, DefenseMainTest = targeting},
     Shops = {

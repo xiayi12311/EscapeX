@@ -54,6 +54,18 @@ local function stopWindowCombat(run)
     publishBoardInteraction(run.Barricade, true)
 end
 
+-- 只切换学校正式防守的大门，不影响测试场次或其他空气墙。
+local function setDefenseGate(service, encounterId, closed)
+    local gate = service.Catalog.DefenseGate
+    if not gate or gate.Encounter ~= encounterId then return end
+    local state = UGCGameSystem.GetGameState()
+    if not KismetSystemLibrary.IsValid(state) then
+        ugcprint('[ZombieDefense] Defense gate GameState unavailable: ' .. encounterId)
+        return
+    end
+    state:SetDefenseGateClosed(closed)
+end
+
 -- One explicit lifecycle per context/encounter; no automatic BeginPlay or timer.
 function Service.New(context, catalog)
     Engine.ValidateContext(context)
@@ -168,6 +180,7 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     publishBoardInteraction(barricade, true)
     encounterOwners[start] = self
     self.UsedInstances[instanceId] = true
+    setDefenseGate(self, encounterId, true)
     return true
 end
 
@@ -284,25 +297,22 @@ function Service:_spawn(run, request)
     return true
 end
 
--- Caller must provide trusted server time AND the complete authoritative team result.
--- BPDie only queues events; victory is evaluated here, never inside the callback.
-function Service:_onBoardImpact(encounterId, run, window, enemyId, swing, slot, board)
+-- 消费已到结算时间的挥爪。只校验会话和原板仍有效，不检测空间命中。
+function Service:_settleBoardSwings(encounterId, run, now, dying)
     local barricade = run.Barricade
-    if self.Runs[encounterId] ~= run or run.WindowCombatStopped
-        or barricade.Assault.Swings[enemyId] ~= swing or not swing.Pending then return end
-    swing.Pending = false
-    for _, death in ipairs(run.Deaths) do
-        if death.EnemyId == enemyId then return end
+    for enemyId, swing in pairs(barricade.Assault.Swings) do
+        if swing.Pending and swing.DamageAt and now >= swing.DamageAt then
+            swing.Pending = false
+            local window = barricade.ById[swing.PointId]
+            if not dying[enemyId] and #window.Boards > 0 and window.FrontBoardRevision == swing.BoardRevision
+                and Engine.IsBoardAttackActive(run.Actors[enemyId]) then
+                self:DamageBoard(encounterId, swing.PointId, barricade.Assault:Config(swing.PointId).DamagePerHit, now)
+            end
+        end
     end
-    local view = window.Actor.DefenseBoardView
-    if slot ~= window.VisualSlots[1] or not view or view.Boards[slot] ~= board
-        or not KismetSystemLibrary.IsValid(board) then return end
-    local profile = barricade.Assault:Config(window.PointId)
-    if not Engine.HasBoardImpactContact(run.Actors[enemyId], window.Actor, board, profile.AttackRange) then return end
-    local now = KismetSystemLibrary.GetGameTimeInSeconds(self.Context)
-    self:DamageBoard(encounterId, window.PointId, profile.DamagePerHit, now)
 end
 
+-- 使用可信服务端时间和队伍状态推进；死亡回调只入队，由本帧统一结算。
 function Service:Step(encounterId, now, teamFailed, deferVictory)
     self:_check()
     assert(type(teamFailed) == 'boolean', 'INVALID_TEAM_STATE')
@@ -335,12 +345,8 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         end
     end
     if run.Barricade and running then
-        -- The zombie side reads the same board state: contacts are measured by
-        -- the adapter against each window's own attack range, and damage/climb
-        -- then go through the barricade object, so there is still exactly one
-        -- owner of "how many boards are left". Enemies already queued as dead in
-        -- this frame are excluded: their death is consumed below, and a corpse
-        -- must not land one last board hit.
+        -- 让翻窗状态机在同一帧读到最后一块板已拆除。
+        self:_settleBoardSwings(encounterId, run, now, dying)
         local contacts, contactError = Engine.CollectBoardContacts(run.Barricade, run.Actors,
             run.Barricade.Assault, dying, run.Targeting, run.Vaults)
         if not contacts then
@@ -372,16 +378,14 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         for _, event in ipairs(run.AssaultEvents) do
             if event.Kind == 'BoardSwing' then
                 local window = run.Barricade.ById[event.PointId]
-                local slot = window.VisualSlots[1]
-                local view = window.Actor.DefenseBoardView
-                local board = view and view.Boards[slot]
                 local enemyId, swing = event.EnemyId, event.Swing
                 event.Swing = nil
-                local ok, reason = Engine.StartBoardAttack(run.Actors[enemyId], window.Actor, run.BoardAttack, function()
-                    self:_onBoardImpact(encounterId, run, window, enemyId, swing, slot, board)
-                end)
-                if not ok then
-                    run.Barricade.Assault:CancelSwing(event.EnemyId)
+                local ok, reason = Engine.StartBoardAttack(run.Actors[enemyId], window.Actor, run.BoardAttack)
+                if ok then
+                    swing.DamageAt = now + run.Barricade.Assault:Config(event.PointId).SwingDamageDelay
+                    swing.BoardRevision = window.FrontBoardRevision
+                else
+                    run.Barricade.Assault:CancelSwing(enemyId)
                     event.Kind, event.Reason = 'Rejected', reason
                 end
             elseif event.Kind == 'BoardSwingInterrupted' then
@@ -420,7 +424,7 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         return self:Snapshot(encounterId), session.Error
     end
     session:Tick(now)
-    if session.WaveIndex == #session.Config.Waves and not run.FlamethrowerUnlocked then
+    if not run.FlamethrowerUnlocked and session:IsChargeComplete() then
         run.FlamethrowerUnlocked = true
         local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
         Equipment.Unlock(self.Context, encounterId, run, self.Catalog.FlamethrowerReward)
@@ -608,7 +612,8 @@ end
 function Service:Shutdown(resetForGM)
     if self.Closed then return end
     self.Closed = true
-    for _, run in pairs(self.Runs) do
+    for encounterId, run in pairs(self.Runs) do
+        if resetForGM then setDefenseGate(self, encounterId, false) end
         stopWindowCombat(run)
         for _, actor in pairs(run.Actors) do
             Engine.Release(actor)

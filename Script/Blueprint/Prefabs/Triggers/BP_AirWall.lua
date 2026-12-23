@@ -8,6 +8,7 @@
 --Edit Below--
 local AirWall = {}
 local DeskOutcomeConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
+local DefenseCatalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 
 local Config = {
     UpdateInterval = 0.05,
@@ -28,7 +29,7 @@ local function setOpacity(wall, opacity)
 end
 
 function AirWall:UpdateFade()
-    if not valid(self) or not valid(self.AirWallVisual) then return end
+    if self.DefenseGateActive == false or not valid(self) or not valid(self.AirWallVisual) then return end
     local pawn = UGCGameSystem.GetLocalPlayerPawn()
     if not valid(pawn) then
         setOpacity(self, 0)
@@ -82,8 +83,21 @@ function AirWall:ApplyClassAirWallRemoval()
     end
 end
 
+-- 同步防守墙的显示和碰撞。不修改教室空气墙的一次性移除流程。
+function AirWall:ApplyDefenseGateState(closed)
+    self.DefenseGateActive = closed == true
+    self:SetActorEnableCollision(self.DefenseGateActive)
+    self:SetActorHiddenInGame(not self.DefenseGateActive)
+    setOpacity(self, 0)
+end
+
 function AirWall:ReceiveBeginPlay()
     AirWall.SuperClass.ReceiveBeginPlay(self)
+    if self:ActorHasTag(DefenseCatalog.DefenseGate.Tag) then
+        local state = UGCGameSystem.GetGameState()
+        self:ApplyDefenseGateState(valid(state) and state.DefenseGateClosed)
+        if KismetSystemLibrary.IsDedicatedServer(self) then return end
+    end
     local tag = DeskOutcomeConfig.TaggedActorRemovals.RemoveClassAirWalls.Tag
     if not self:HasAuthority() and self:ActorHasTag(tag) then
         local state = UGCGameSystem.GetGameState()
