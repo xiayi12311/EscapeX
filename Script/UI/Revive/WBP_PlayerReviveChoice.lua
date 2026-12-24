@@ -19,15 +19,18 @@ function Widget:Refresh()
     local choosing = self.RevivePhase == 'Choice'
     self:GetWidgetFromName('BuyButton'):SetIsEnabled(choosing and remaining > 0 and not self.Submitted)
     self:GetWidgetFromName('GiveUpButton'):SetIsEnabled(choosing and not self.Submitted)
-    self:GetWidgetFromName('CountdownText'):SetText(choosing and tostring(remaining)..' 秒' or '')
+    self:GetWidgetFromName('CountdownRow'):SetVisibility(
+        choosing and ESlateVisibility.HitTestInvisible or ESlateVisibility.Collapsed)
+    self:GetWidgetFromName('CountdownText'):SetText(tostring(remaining))
 end
 
 -- 保存当前会话快照，只允许当前面板提交下一次操作。
 function Widget:SetChoice(controller, id, phase, deadline, price, message)
     self.ReviveController, self.ReviveSession = controller, id
     self.RevivePhase, self.Deadline, self.Submitted = phase, deadline, false
-    self:GetWidgetFromName('ActionText'):SetText('原地复活 · '..price..' 绿洲币')
-    self:GetWidgetFromName('StatusText'):SetText(message)
+    -- 价格取自服务端快照，币种图标由蓝图布局独立维护。
+    self:GetWidgetFromName('ActionText'):SetText('复活 '..price)
+    self:GetWidgetFromName('StatusText'):SetText(message ~= '' and message or '复活后将在死亡位置继续游戏')
     self:Refresh()
 end
 
