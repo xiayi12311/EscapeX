@@ -9,11 +9,21 @@ local function valid(object)
     return object ~= nil and KismetSystemLibrary.IsValid(object)
 end
 
+-- 解除本次购买结果监听。弹窗异步回调据此识别已经失效的尝试。
+local function clearPurchase(view)
+    local purchase = view.Purchase
+    view.Purchase = nil
+    if purchase and purchase.OnResult and valid(purchase.Manager) then
+        purchase.Manager.BuyProductResultDelegate:Remove(purchase.OnResult, purchase.Manager)
+    end
+end
+
 -- 清除控件和计时器，保留最近的会话号以拒绝迟到消息。
 function M.Close(controller)
     local view = controller.PaidReviveView
     controller.PaidReviveView = nil
     if not view then return end
+    clearPurchase(view)
     if view.Timer then UGCTimerUtility.RemoveLuaTimer(view.Timer) end
     if valid(view.Widget) then
         view.Widget:RemoveFromParent()
@@ -34,7 +44,7 @@ function M.Receive(controller, id, phase, deadline, price, message)
     if controller ~= UGCGameSystem.GetLocalPlayerController() then return end
     if id < (controller.LastPaidReviveId or 0) then return end
     controller.LastPaidReviveId = id
-    if phase == 'Closed' or phase == 'Revived' then
+    if phase == 'Closed' or phase == 'Revived' or phase == 'Reset' then
         controller.ClosedPaidReviveId = id
         M.Close(controller)
         if message ~= '' then controller:ClientSchoolTip(message) end
@@ -47,8 +57,14 @@ function M.Receive(controller, id, phase, deadline, price, message)
         view = {Id=id}
         controller.PaidReviveView = view
     end
+    clearPurchase(view)
     view.Phase, view.Deadline, view.Price, view.Message = phase, deadline, price, message
-    if view.Loading then refresh(controller, view); return end
+    if view.Loading then
+        -- 官方弹窗退场后，复活面板还需要鼠标才能接受下一次选择。
+        if phase == 'Choice' and valid(view.Widget) then UGCGameSystem.SetMouseCursorShowState(true) end
+        refresh(controller, view)
+        return
+    end
     view.Loading = true
     UGCWidgetUtility.CreateWidgetAsync(UGCGameSystem.GetUGCResourcesFullPath(WidgetPath), function(widget)
         if not valid(controller) or controller.PaidReviveView ~= view then
@@ -68,17 +84,48 @@ function M.Receive(controller, id, phase, deadline, price, message)
     end)
 end
 
--- 使用服务端授权的商品 ID 打开官方确认，确保购买结果带回可匹配的商品编号。
-function M.Buy(controller, id, productId, price)
+-- 打开指定尝试的官方购买确认。客户端仅报告取消或弹窗不可用，交易成功由服务端回执确认。
+function M.Buy(controller, id, productId, price, buyAttempt)
     if controller ~= UGCGameSystem.GetLocalPlayerController() then return end
     local view = controller.PaidReviveView
-    if not view or view.Id ~= id then return end
+    if not view or view.Id ~= id or view.Phase ~= 'Choice' or buyAttempt <= (view.LastBuyAttempt or 0) then return end
+    local purchase = {Manager=UGCGamePartSystem.GetGamePartGlobalActor('CommodityOperationManager')}
+    view.Purchase, view.LastBuyAttempt = purchase, buyAttempt
     view.Phase, view.Message = 'Buying', '等待官方支付结果'
     refresh(controller, view)
-    if UGCCommoditySystem.GetSellingPriceAfterDiscount(productId) ~= price then
-        ugcprint('[PaidRevive] 客户端商品售价校验失败 product='..productId); return
+
+    -- 只结束仍属当前面板的尝试，避免延迟回调改变新会话或导致重复提交。
+    local function report(action)
+        if not valid(controller) or controller.PaidReviveView ~= view or view.Purchase ~= purchase then return end
+        clearPurchase(view)
+        UnrealNetwork.CallUnrealRPC(controller, controller, 'ServerPaidReviveChoose', id, action, buyAttempt)
     end
-    UGCCommoditySystem.BuyUGCCommodity2(productId, nil, '购买一张原地复活凭证', 1)
+
+    local manager = purchase.Manager
+    if not valid(manager) or not manager.BuyProductResultDelegate
+        or not EPurchaseValidationResult or EPurchaseValidationResult.Canceled == nil
+        or UGCCommoditySystem.GetSellingPriceAfterDiscount(productId) ~= price then
+        ugcprint('[PaidRevive] 客户端购买入口或商品售价校验失败 product='..productId)
+        report('BuyUnavailable')
+        return
+    end
+    local key = UGCGameSystem.GetPlayerKeyByPlayerController(controller)
+    -- 关闭二次确认时只有商品管理器发布本地取消，服务器不会收到购买回执。
+    local function onResult(_, result)
+        if result and result.PlayerKey == key and result.ProductID == productId
+            and result.Validation == EPurchaseValidationResult.Canceled then
+            report('CancelBuy')
+        end
+    end
+    purchase.OnResult = onResult
+    manager.BuyProductResultDelegate:Add(onResult, manager)
+    local future = manager:BuyProduct(productId, price, 1, false)
+    -- Promise 只负责打开弹窗，取消与付款结果由各自的委托处理。
+    local function onOpenFailed()
+        ugcprint('[PaidRevive] 官方购买界面打开失败 product='..productId)
+        report('BuyUnavailable')
+    end
+    if future then future:Else(onOpenFailed) else onOpenFailed() end
 end
 
 return M

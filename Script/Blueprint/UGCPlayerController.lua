@@ -95,9 +95,9 @@ function PlayerController:GetAvailableServerRPCs()
 end
 
 -- 将本控制器的死亡选择交给服务器；客户端不能指定其他玩家。
-function PlayerController:ServerPaidReviveChoose(sessionId, action)
+function PlayerController:ServerPaidReviveChoose(sessionId, action, buyAttempt)
     if not self:HasAuthority() then return end
-    PaidRevive.Choose(UGCGameSystem.GetGameMode(), self, sessionId, action)
+    PaidRevive.Choose(UGCGameSystem.GetGameMode(), self, sessionId, action, buyAttempt)
 end
 
 -- 显示服务器记录的死亡状态；界面实例由本地控制器持有。
@@ -107,8 +107,8 @@ function PlayerController:ClientPaidReviveState(sessionId, phase, deadline, pric
 end
 
 -- 打开官方支付确认；不会从客户端返回支付成功。
-function PlayerController:ClientPaidReviveBuy(sessionId, productId, price)
-    PaidReviveView.Buy(self, sessionId, productId, price)
+function PlayerController:ClientPaidReviveBuy(sessionId, productId, price, buyAttempt)
+    PaidReviveView.Buy(self, sessionId, productId, price, buyAttempt)
 end
 
 function PlayerController:RPC_Server_SelectHospitalWeapon(itemType,itemId,instanceId)

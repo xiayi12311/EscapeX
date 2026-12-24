@@ -159,13 +159,21 @@ function M.Offer(gm, key, controller, pawn)
     return true
 end
 
--- 接受自己的当前死亡操作。RPC 不接收商品编号、单价、位置或购买结果。
-function M.Choose(gm, controller, sessionId, action)
+-- 接受当前死亡会话的操作。购买尝试编号只用于核对取消或弹窗打开失败。
+function M.Choose(gm, controller, sessionId, action, buyAttempt)
     local state = gm and gm:HasAuthority() and gm.PaidReviveState
     if not state then return end
     local key = UGCGameSystem.GetPlayerKeyByPlayerController(controller)
     local session = key and state.Sessions[key]
-    if not session or session.Controller ~= controller or session.Id ~= sessionId or session.Phase ~= 'Choice' then return end
+    if not session or session.Controller ~= controller or session.Id ~= sessionId then return end
+    if action == 'CancelBuy' or action == 'BuyUnavailable' then
+        -- 只释放当前购买尝试。迟到的取消不能结束后续尝试或正在扣除凭证的交易。
+        if session.Phase ~= 'Buying' or session.BuyAttempt ~= buyAttempt or state.Trades[session.UID] ~= session then return end
+        state.Trades[session.UID] = nil
+        retry(gm, session, action == 'CancelBuy' and '已取消购买' or '购买界面暂不可用')
+        return
+    end
+    if session.Phase ~= 'Choice' then return end
     if action == 'GiveUp' or session.Deadline <= UGCGameSystem.GetServerTimeSec() then
         finish(gm, session, 'Closed'); return
     end
@@ -175,9 +183,11 @@ function M.Choose(gm, controller, sessionId, action)
     local balance = UGCCommoditySystem.GetTicket(key)
     if type(balance) ~= 'number' then retry(gm, session, '无法读取官方绿洲币余额'); return end
     if balance < Price then retry(gm, session, '绿洲币余额不足'); return end
+    session.BuyAttempt = (session.BuyAttempt or 0) + 1
     state.Trades[session.UID] = session
     arm(gm, session, 'Buying', config(gm, 'ReviveTradeSeconds'))
-    UnrealNetwork.CallUnrealRPC(controller, controller, 'ClientPaidReviveBuy', session.Id, state.ProductId, Price)
+    UnrealNetwork.CallUnrealRPC(controller, controller, 'ClientPaidReviveBuy', session.Id, state.ProductId, Price,
+        session.BuyAttempt)
 end
 
 -- 判断此玩家是否还有资格阻止当前守点结算。
