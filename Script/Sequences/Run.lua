@@ -28,17 +28,18 @@
 --Edit Below--
 ---@type Run_C
 local BoxTrigger = require('Script.Sequences.BP_ASBoxTrigger')
+local GymChase = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymChase')
 local Run = {}
 
 function Run:MulticastRPC_PlaySequence(sequenceName, stopName)
     BoxTrigger.PlayOwnerSequence(self, sequenceName, stopName)
 end
  
---[[
+-- 补应用本实例加载前到达的追逐快照。
 function Run:ReceiveBeginPlay()
     Run.SuperClass.ReceiveBeginPlay(self)
+    GymChase.OnRunLoaded(self)
 end
---]]
 
 --[[
 function Run:ReceiveTick(DeltaTime)

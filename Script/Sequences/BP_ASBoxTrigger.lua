@@ -4,6 +4,7 @@
 ---@field StopSequenceComponentName FString
 ---@field Enabled bool
 local BP_ASBoxTrigger = {}
+local GymChase = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymChase')
 
 -- 拒绝空引用和已销毁的 UObject，避免继续访问其成员。
 local function valid(object)
@@ -39,8 +40,13 @@ function BP_ASBoxTrigger:OnPlayerEnter(_, otherActor)
     if not valid(otherActor) then return end
     local ok, playerKey = pcall(UGCGameSystem.GetPlayerKeyByPlayerPawn, otherActor)
     if not ok or type(playerKey) ~= 'number' or playerKey < 0 then return end
-    -- 胶囊和网格可能在同一帧分别触发重叠，先锁定再广播以免重复播放。
+    -- 先锁定重叠，再请求改变播放状态，避免组件变换引起的重入。
     self.ASHasTriggered = true
+    local accepted = GymChase.RequestRunSequence(owner,self.SequenceComponentName)
+    if accepted ~= nil then
+        self.ASHasTriggered = accepted
+        return
+    end
     UnrealNetwork.CallUnrealRPC_Multicast(owner, 'MulticastRPC_PlaySequence',
         self.SequenceComponentName, self.StopSequenceComponentName or '')
 end
