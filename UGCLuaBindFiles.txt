@@ -101,6 +101,7 @@ Script/Gameplay/Inventory/InventoryGrant.lua
 Script/Gameplay/Inventory/InventoryHUD.lua
 Script/Gameplay/Inventory/InventoryPickup.lua
 Script/Gameplay/Inventory/WeaponMagazine.lua
+Script/Gameplay/OpeningGuide.lua
 Script/Gameplay/PushPull/PushPullAnimation.lua
 Script/Gameplay/PushPull/PushPullConfig.lua
 Script/Gameplay/PushPull/PushPullFocusPresentation.lua
