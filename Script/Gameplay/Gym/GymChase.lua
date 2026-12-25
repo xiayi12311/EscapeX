@@ -136,7 +136,11 @@ function GymChase.Enter(trigger)
     if not valid(gs) or not gs:HasAuthority() then return false end
     local isEnd = trigger.bIsEndTrigger
     local expectedPhase = isEnd and 'Active' or 'Idle'
-    if gs.GymChaseProgress.Phase~=expectedPhase then return false end
+    local phase = gs.GymChaseProgress.Phase
+    local bag = gs.GirlBagPickup
+    -- 放置拾取物后，原抢袋起点盒不再自动播放。体育馆起点和追逐终点仍走原逻辑。
+    if valid(bag) and not isEnd and trigger~=bag and trigger.CutsceneSequence==bag.CutsceneSequence then return false end
+    if phase~=expectedPhase and not (trigger==bag and not isEnd and phase=='Active') then return false end
 
     local sequence = trigger.CutsceneSequence
     if not valid(sequence) then

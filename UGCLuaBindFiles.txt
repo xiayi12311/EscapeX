@@ -47,6 +47,7 @@ Script/Blueprint/Prefabs/Skills/ZS_WindowVault.lua
 Script/Blueprint/Prefabs/Triggers/BP_AirWall.lua
 Script/Blueprint/Prefabs/Triggers/BP_Class2GymTrigger.lua
 Script/Blueprint/Prefabs/Triggers/BP_DeskCountTeacherSpawner.lua
+Script/Blueprint/Prefabs/Triggers/BP_GirlBagPickup.lua
 Script/Blueprint/Prefabs/Triggers/BP_GYMChaseTrigger.lua
 Script/Blueprint/Prefabs/Triggers/BP_GymStageTrigger.lua
 Script/Blueprint/Prefabs/Triggers/BP_LSTrigger.lua

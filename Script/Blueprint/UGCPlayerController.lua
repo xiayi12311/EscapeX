@@ -79,8 +79,15 @@ end
 -- Client requests a start through its own controller; no player key or outcome is
 -- accepted from the client. The existing service validates desk registration,
 -- character state, range and exclusivity on the server.
+function PlayerController:ServerPickupGirlBag()
+    if not self:HasAuthority() then return end
+    local gs = UGCGameSystem.GetGameState()
+    local bag = gs and gs.GirlBagPickup
+    if bag and KismetSystemLibrary.IsValid(bag) then bag:TryPickup(self) end
+end
+
 function PlayerController:GetAvailableServerRPCs()
-    return 'ServerRequestDeskSearch', 'ServerCancelDeskSearch', 'ServerRequestStruggle', 'ServerHoldRescue', 'ServerCancelRescue',
+    return 'ServerPickupGirlBag', 'ServerRequestDeskSearch', 'ServerCancelDeskSearch', 'ServerRequestStruggle', 'ServerHoldRescue', 'ServerCancelRescue',
         'ClientRescueRefused', 'ClientSchoolTip',
         'RPC_Server_SelectHospitalWeapon', 'RPC_Server_SelectHospitalItem',
         'RPC_Server_EquipBackpackSlot', 'RPC_Server_PutItemToPropBarSlot',
