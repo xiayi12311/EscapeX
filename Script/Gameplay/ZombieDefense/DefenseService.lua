@@ -1,6 +1,8 @@
 local Session = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseSession')
 local WorldPoints = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWorldPoints')
 local Engine = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEngineAdapter')
+local PlaygroundGate = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefensePlaygroundGate')
+local GroundRoute = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteService')
 local Service = {}
 Service.__index = Service
 local active = setmetatable({}, {__mode = 'k'})
@@ -66,6 +68,50 @@ local function setDefenseGate(service, encounterId, closed)
     state:SetDefenseGateClosed(closed)
 end
 
+-- 控制操场 Boss 入口空气墙的开关；Boss 刷新后保持封锁，仅 GM 重置时恢复通行。
+local function setPlaygroundBossGate(service, encounterId, closed)
+    local gate = service.Catalog.PlaygroundBossGate
+    if not gate or gate.Encounter ~= encounterId then return end
+    local state = UGCGameSystem.GetGameState()
+    if not KismetSystemLibrary.IsValid(state) then
+        ugcprint('[ZombieDefense] Playground boss gate GameState unavailable: ' .. encounterId)
+        return
+    end
+    state:SetPlaygroundBossGateClosed(closed)
+end
+
+-- 控制守点北侧出口窗空气墙；守点启动时封锁，守点成功或 GM 重置时解除。
+local function setDefenseExitGate(service, encounterId, closed)
+    local gate = service.Catalog.DefenseExitGate
+    if not gate or gate.Encounter ~= encounterId then return end
+    local state = UGCGameSystem.GetGameState()
+    if not KismetSystemLibrary.IsValid(state) then
+        ugcprint('[ZombieDefense] Defense exit gate GameState unavailable: ' .. encounterId)
+        return
+    end
+    state:SetDefenseExitGateClosed(closed)
+end
+
+-- 守点完成后自动拆除出口窗上的残留木板，同时释放其 VaultBlocker 碰撞，确保玩家顺利前往操场。
+local function clearExitWindowBoards(service, encounterId, run)
+    local gate = service.Catalog.DefenseExitGate
+    if not gate or gate.Encounter ~= encounterId or not gate.WindowName or not run.Barricade then return end
+    for _, window in ipairs(run.Barricade.List) do
+        if KismetSystemLibrary.IsValid(window.Actor)
+            and KismetSystemLibrary.GetObjectName(window.Actor) == gate.WindowName then
+            run.Barricade:ClearWindow(window.PointId)
+            publishBoardSlots(window, true)
+        end
+    end
+end
+
+-- 判断给定遭遇是否已经进入终态（成功或失败），用于阻止结束后继续补板。
+local function isEncounterEnded(run)
+    if not run then return false end
+    local state = run.Session:Snapshot().State
+    return state == 'Succeeded' or state == 'Failed'
+end
+
 -- One explicit lifecycle per context/encounter; no automatic BeginPlay or timer.
 function Service.New(context, catalog)
     Engine.ValidateContext(context)
@@ -92,11 +138,13 @@ local function prepareBoss(context, config)
     end
     local class = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(config.ClassPath))
     if not class then return nil, 'BOSS_CLASS_UNAVAILABLE' end
-    return {Point = points[1], Class = class}
+    local playgroundSpec, gateError = PlaygroundGate.ResolveFromWorld(context, config)
+    if gateError then return nil, gateError end
+    return {Point = points[1], Class = class, PlaygroundSpec = playgroundSpec}
 end
 
 local function spawnBoss(context, run)
-    if not run.BossPlan or run.BossState then return end
+    if not run.BossPlan or (run.BossState and run.BossState ~= 'WaitingPlayground') then return end
     run.BossState = 'Spawning'
     local actor, reason = Engine.SpawnBoss(context, run.BossPlan, function(defeated)
         if run.Boss ~= defeated or run.BossState ~= 'Active' then return end
@@ -105,7 +153,7 @@ local function spawnBoss(context, run)
             local point=run.StartPoint
             point.DefenseStatusText='变异班主任已击败'
             point:SetDefenseHUDState({Phase='Succeeded',RunId=run.Session.InstanceId,CountText=point.DefenseStatusText,
-                Percent=1,Event='BossDefeated'})
+                Percent=1,Event='BossDefeated',BossState='Defeated'})
         end
     end)
     if not actor then
@@ -176,11 +224,13 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     self.Runs[encounterId] = {Session = session, Plans = plans, Deaths = {}, Actors = {},
         Cursor = 0, Error = nil, StartPoint = start, Deferred = {}, RetryAt = 0,
         Barricade = barricade, BoardAttack = boardAttack, Vaults = vaults, Targeting = targeting,
-        BossPlan = bossPlan}
+        BossPlan = bossPlan, PlaygroundSpec = bossPlan and bossPlan.PlaygroundSpec or nil}
     publishBoardInteraction(barricade, true)
     encounterOwners[start] = self
     self.UsedInstances[instanceId] = true
     setDefenseGate(self, encounterId, true)
+    setDefenseExitGate(self, encounterId, true)
+    GroundRoute.RefreshAll(self.Context, true)
     return true
 end
 
@@ -410,9 +460,21 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
     state = session:Snapshot().State
     if state == 'Succeeded' or state == 'Failed' then
         stopWindowCombat(run)
+        -- 守点终态禁用全部窗户的补板交互，避免守完后玩家误把出口窗重新封上。
+        publishBoardInteraction(run.Barricade, false)
         for _, actor in pairs(run.Actors) do Engine.Release(actor) end
         if state == 'Succeeded' then
-            spawnBoss(self.Context, run)
+            clearExitWindowBoards(self, encounterId, run)
+            setDefenseExitGate(self, encounterId, false)
+            if run.BossPlan and run.PlaygroundSpec then
+                if not run.BossState then
+                    run.BossState = 'WaitingPlayground'
+                    run.PlaygroundProgress = {InsideCount = 0, TotalCount = 0}
+                    GroundRoute.RefreshAll(self.Context, true)
+                end
+            else
+                spawnBoss(self.Context, run)
+            end
         else
             local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
             Equipment.Close(run)
@@ -455,12 +517,46 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
     return self:Snapshot(encounterId)
 end
 
+-- 守点完成后持续检测在线存活参战玩家是否全部进入操场；全员到齐后封锁入口空气墙并刷 Boss。
+function Service:StepPlaygroundBoss(encounterId, entries, waitingRevive)
+    self:_check()
+    local run = self.Runs[encounterId]
+    if not run then return nil, 'ENCOUNTER_NOT_STARTED' end
+    if run.BossState ~= 'WaitingPlayground' or not run.PlaygroundSpec then
+        return self:Snapshot(encounterId), run.Error
+    end
+    local evaluation = PlaygroundGate.EvaluateTeam(entries, run.PlaygroundSpec, waitingRevive == true)
+    run.PlaygroundProgress = {
+        InsideCount = evaluation.InsideCount,
+        TotalCount = evaluation.TotalCount,
+    }
+    if evaluation.Ready then
+        setPlaygroundBossGate(self, encounterId, true)
+        spawnBoss(self.Context, run)
+        GroundRoute.RefreshAll(self.Context, true)
+    end
+    return self:Snapshot(encounterId), run.Error
+end
+
+-- 守点结束后、Boss 尚未触发前若全队淘汰，则中止等待并清理操场引导线。
+function Service:CancelPlaygroundBoss(encounterId)
+    local run = self.Runs[encounterId]
+    if not run or run.BossState ~= 'WaitingPlayground' then return false end
+    run.BossState = 'Cancelled'
+    GroundRoute.RefreshAll(self.Context, true)
+    return true
+end
+
 function Service:Snapshot(encounterId)
     local run = self.Runs[encounterId]
     if not run then return nil, 'ENCOUNTER_NOT_STARTED' end
     local snapshot = run.Session:Snapshot()
     snapshot.AdapterError = run.Error
     snapshot.BossState = run.BossState
+    if run.PlaygroundProgress then
+        snapshot.PlaygroundInsideCount = run.PlaygroundProgress.InsideCount
+        snapshot.PlaygroundTotalCount = run.PlaygroundProgress.TotalCount
+    end
     if run.Barricade then
         local boards = run.Barricade:Summary()
         snapshot.Boards = boards.Boards
@@ -477,6 +573,7 @@ end
 -- 校验窗点、玩家和金币余额，再预约安装。读条期间不占用金币。
 function Service:InstallBoard(encounterId, pointId, playerKey, requestedActor)
     self:_check()
+    if isEncounterEnded(self.Runs[encounterId]) then return false, 'ENCOUNTER_ENDED' end
     local barricade = self.Barricades[encounterId]
     if not barricade then return false, 'NO_WINDOWS_IN_ENCOUNTER' end
     local window = barricade.ById[pointId]
@@ -498,6 +595,10 @@ end
 -- 复核安装者与板槽，在提交木板前扣款。读条未到时返回剩余秒数供客户端重试。
 function Service:CompleteBoard(encounterId, pointId, playerKey, requestedActor)
     self:_check()
+    if isEncounterEnded(self.Runs[encounterId]) then
+        self:BoardPlayerLeft(encounterId, playerKey)
+        return false, 'ENCOUNTER_ENDED'
+    end
     local barricade = self.Barricades[encounterId]
     local window = barricade and barricade.ById[pointId]
     if not window or (requestedActor and requestedActor ~= window.Actor) then return false, 'UNKNOWN_WINDOW' end
@@ -540,7 +641,7 @@ function Service:BoardPlayerLeft(encounterId, playerKey)
     local barricade = self.Barricades[encounterId]
     if not barricade then return nil end
     local pointId = barricade:ReleasePlayer(playerKey)
-    if pointId then publishBoardInteraction(barricade, true) end
+    if pointId then publishBoardInteraction(barricade, not isEncounterEnded(self.Runs[encounterId])) end
     return pointId
 end
 
@@ -613,7 +714,11 @@ function Service:Shutdown(resetForGM)
     if self.Closed then return end
     self.Closed = true
     for encounterId, run in pairs(self.Runs) do
-        if resetForGM then setDefenseGate(self, encounterId, false) end
+        if resetForGM then
+            setDefenseGate(self, encounterId, false)
+            setDefenseExitGate(self, encounterId, false)
+            setPlaygroundBossGate(self, encounterId, false)
+        end
         stopWindowCombat(run)
         for _, actor in pairs(run.Actors) do
             Engine.Release(actor)
@@ -637,6 +742,7 @@ function Service:Shutdown(resetForGM)
         publishBoardInteraction(barricade, false)
     end
     active[self.Context] = nil
+    if resetForGM then GroundRoute.RefreshAll(self.Context, true) end
 end
 
 return Service

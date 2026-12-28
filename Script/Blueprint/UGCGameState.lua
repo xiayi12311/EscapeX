@@ -10,6 +10,8 @@ local DefenseCatalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.D
 local UGCGameState = {
     ClassAirWallsRemoved = false,
     DefenseGateClosed = false,
+    DefenseExitGateClosed = false,
+    PlaygroundBossGateClosed = false,
     ClassroomSearchProgress = {Active=false,Count=0},
     GymExplorationState = GymStage.State.Idle,
     Class2GymProgress = {Phase='Idle'},
@@ -17,7 +19,7 @@ local UGCGameState = {
 }
 
 function UGCGameState:GetReplicatedProperties()
-    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState', 'Class2GymProgress', 'GymChaseProgress', 'DefenseGateClosed'
+    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState', 'Class2GymProgress', 'GymChaseProgress', 'DefenseGateClosed', 'DefenseExitGateClosed', 'PlaygroundBossGateClosed'
 end
 
 -- 状态复制时同步本地玩家的体育馆阶段和已加载的世界终点标记。
@@ -55,6 +57,46 @@ function UGCGameState:SetDefenseGateClosed(closed)
     if not self:HasAuthority() or self.DefenseGateClosed == closed then return end
     self.DefenseGateClosed = closed
     self:OnRep_DefenseGateClosed()
+    self:ForceNetUpdate()
+end
+
+-- 同步守点北侧出口窗空气墙状态；迟加入客户端在空气墙 BeginPlay 时读取同一字段。
+function UGCGameState:OnRep_DefenseExitGateClosed()
+    local gate = DefenseCatalog.DefenseExitGate
+    if not gate then return end
+    local walls = GameplayStatics.GetAllActorsWithTag(self, gate.Tag, {})
+    for _, wall in pairs(walls or {}) do
+        if KismetSystemLibrary.IsValid(wall) and wall.ApplyDefenseExitGateState then
+            wall:ApplyDefenseExitGateState(self.DefenseExitGateClosed)
+        end
+    end
+end
+
+-- 控制守点出口窗空气墙：守点启动时封锁，守点成功或 GM 重置时解除，失败保持封锁。
+function UGCGameState:SetDefenseExitGateClosed(closed)
+    if not self:HasAuthority() or self.DefenseExitGateClosed == closed then return end
+    self.DefenseExitGateClosed = closed
+    self:OnRep_DefenseExitGateClosed()
+    self:ForceNetUpdate()
+end
+
+-- 同步操场 Boss 入口空气墙状态；迟加入客户端在空气墙 BeginPlay 时读取同一字段。
+function UGCGameState:OnRep_PlaygroundBossGateClosed()
+    local gate = DefenseCatalog.PlaygroundBossGate
+    if not gate then return end
+    local walls = GameplayStatics.GetAllActorsWithTag(self, gate.Tag, {})
+    for _, wall in pairs(walls or {}) do
+        if KismetSystemLibrary.IsValid(wall) and wall.ApplyPlaygroundBossGateState then
+            wall:ApplyPlaygroundBossGateState(self.PlaygroundBossGateClosed)
+        end
+    end
+end
+
+-- 由服务端在全员进入操场刷 Boss 时封锁入口，击败 Boss 后保持封锁，仅 GM 重置时恢复。
+function UGCGameState:SetPlaygroundBossGateClosed(closed)
+    if not self:HasAuthority() or self.PlaygroundBossGateClosed == closed then return end
+    self.PlaygroundBossGateClosed = closed
+    self:OnRep_PlaygroundBossGateClosed()
     self:ForceNetUpdate()
 end
 

@@ -111,6 +111,9 @@ Script/Gameplay/PushPull/PushPullPresentation.lua
 Script/Gameplay/PushPull/PushPullService.lua
 Script/Gameplay/Revive/PaidRevive.lua
 Script/Gameplay/Revive/PaidReviveView.lua
+Script/Gameplay/Route/GroundRouteConfig.lua
+Script/Gameplay/Route/GroundRouteService.lua
+Script/Gameplay/Route/GroundRouteView.lua
 Script/Gameplay/StartSequence.lua
 Script/Gameplay/ZombieDefense/BossBreakAim.lua
 Script/Gameplay/ZombieDefense/BossWeaknessSkill.lua
@@ -122,6 +125,7 @@ Script/Gameplay/ZombieDefense/DefenseCatalog.lua
 Script/Gameplay/ZombieDefense/DefenseConfig.lua
 Script/Gameplay/ZombieDefense/DefenseEngineAdapter.lua
 Script/Gameplay/ZombieDefense/DefenseEquipment.lua
+Script/Gameplay/ZombieDefense/DefensePlaygroundGate.lua
 Script/Gameplay/ZombieDefense/DefensePointRegistry.lua
 Script/Gameplay/ZombieDefense/DefenseService.lua
 Script/Gameplay/ZombieDefense/DefenseSession.lua

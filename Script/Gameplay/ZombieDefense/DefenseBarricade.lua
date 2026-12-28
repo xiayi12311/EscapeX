@@ -209,6 +209,22 @@ function Barricade:EndClimb(pointId, enemyId)
     return false, 'NOT_CLIMBING'
 end
 
+-- 清空指定窗户上的全部木板并取消该窗未完成的补板预约，供守点完成后放行出口窗使用。
+-- 返回实际清除的木板数量；窗点不存在时返回 nil 和错误码。
+function Barricade:ClearWindow(pointId)
+    local window, reason = self:_window(pointId)
+    if not window then return nil, reason end
+    if window.Installer then self:ReleasePlayer(window.Installer) end
+    local removed = #window.Boards
+    if removed > 0 then
+        window.FrontBoardRevision = window.FrontBoardRevision + 1
+        window.Boards = {}
+        window.VisualSlots = {}
+        window.InstalledSlots = {}
+    end
+    return removed
+end
+
 -- One hit damages one board only: no overflow, so a single burst cannot clear
 -- several independent boards and the board count stays readable to players.
 function Barricade:Damage(pointId, amount, now)

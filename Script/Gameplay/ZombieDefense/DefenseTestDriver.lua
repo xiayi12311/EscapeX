@@ -22,6 +22,9 @@ end
 local function publish(point, snapshot, reason, now)
     if not valid(point) then return end
     local text
+    local bossState = snapshot and snapshot.BossState
+    local inside = snapshot and snapshot.PlaygroundInsideCount
+    local total = snapshot and snapshot.PlaygroundTotalCount
     if reason then
         local Interaction = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseStartInteraction')
         text = '波次错误: '..Interaction.ErrorText(reason)
@@ -34,24 +37,51 @@ local function publish(point, snapshot, reason, now)
             text = '剩余 '..snapshot.RemainingEnemies..' 只'
         end
     elseif snapshot.State == 'Succeeded' then
-        text = snapshot.BossState == 'Active' and '变异班主任已出现' or '全部波次完成'
+        if bossState == 'WaitingPlayground' then
+            text = (total and total > 0)
+                and string.format('等待全员进入操场 (%d/%d)', inside or 0, total)
+                or '等待全员进入操场'
+        elseif bossState == 'Active' then
+            text = '变异班主任已出现'
+        else
+            text = '全部波次完成'
+        end
     elseif snapshot.State == 'Failed' then text = '已失败' end
     text=text or snapshot.State
     point.DefenseStatusText=text
     local phase=reason and 'Error' or snapshot.State
-    local event=phase=='Succeeded' and (snapshot.BossState=='Active' and 'BossAppeared' or 'Completed')
-        or (phase=='Failed' and 'Failed') or nil
+    local event=nil
+    if phase=='Succeeded' then
+        if bossState=='WaitingPlayground' then event='PlaygroundGather'
+        elseif bossState=='Active' then event='BossAppeared'
+        elseif bossState~='Cancelled' then event='Completed' end
+    elseif phase=='Failed' then
+        event='Failed'
+    end
     local runId=snapshot and snapshot.InstanceId
     local ratio=snapshot and snapshot.ChargePercent
     local fractions=snapshot and snapshot.WaveStartFractions
     local reached=snapshot and snapshot.ReachedWaves
     local previous=point.DefenseHUDState
     if not previous or previous.CountText~=text or previous.Percent~=ratio or previous.Phase~=phase
-        or previous.RunId~=runId or previous.Event~=event
+        or previous.RunId~=runId or previous.Event~=event or previous.BossState~=bossState
+        or previous.PlaygroundInside~=inside or previous.PlaygroundTotal~=total
         or previous.WaveStartFractions~=fractions or previous.ReachedWaves~=reached then
         point:SetDefenseHUDState({Phase=phase,RunId=runId,CountText=text,Percent=ratio,Event=event,
+            BossState=bossState,PlaygroundInside=inside,PlaygroundTotal=total,
             WaveStartFractions=fractions,ReachedWaves=reached})
     end
+end
+
+-- 收集当前在线且存活参战玩家的实时坐标，供操场全员进场判定使用。
+local function collectLivingPlaygroundEntries(gm, encounter)
+    local entries = {}
+    for _, key in ipairs(Team.GetLivingKeys(gm, encounter)) do
+        local pawn = UGCGameSystem.GetPlayerPawnByPlayerKey(key)
+        local pos = valid(pawn) and pawn:K2_GetActorLocation() or nil
+        entries[#entries + 1] = {Key = key, Position = pos}
+    end
+    return entries
 end
 function M.Start(gm, point, instanceId, count)
     assert(valid(gm) and gm:HasAuthority(), 'DEFENSE_SERVER_ONLY')
@@ -108,14 +138,43 @@ function M.Start(gm, point, instanceId, count)
         -- Consume final deaths first, but only commit victory on a later timer tick
         -- after sampling the roster again. Killed may fail immediately in between.
         local waitForRevive = Team.WaitingForPaidRevive(gm, encounter)
-        local snapshot, err = gm:StepZombieDefense(encounter,teamFailed,waitForRevive or not run.VictoryCandidate)
+        local snapshot, err
+        if run.WaitingPlayground then
+            -- 守点波次已清场，持续轮询在线存活参战玩家是否全部进入操场。
+            if teamFailed then
+                if gm.ZombieDefenseService then gm.ZombieDefenseService:CancelPlaygroundBoss(encounter) end
+                snapshot = gm.ZombieDefenseService and gm.ZombieDefenseService:Snapshot(encounter)
+                publish(point, snapshot, nil, KismetSystemLibrary.GetGameTimeInSeconds(gm))
+                UGCTimerUtility.RemoveLuaTimer(run.Timer)
+                owners[gm][encounter] = nil
+                return
+            end
+            local entries = collectLivingPlaygroundEntries(gm, encounter)
+            snapshot, err = gm.ZombieDefenseService:StepPlaygroundBoss(encounter, entries, waitForRevive)
+            if snapshot and not err then err = snapshot.Error or snapshot.AdapterError end
+            publish(point, snapshot, err or (not snapshot and 'MISSING_SNAPSHOT' or nil), KismetSystemLibrary.GetGameTimeInSeconds(gm))
+            if err or not snapshot or snapshot.BossState ~= 'WaitingPlayground' then
+                UGCTimerUtility.RemoveLuaTimer(run.Timer)
+                owners[gm][encounter] = nil
+            end
+            return
+        end
+        snapshot, err = gm:StepZombieDefense(encounter,teamFailed,waitForRevive or not run.VictoryCandidate)
         if snapshot then
             run.VictoryCandidate = snapshot.State=='Fighting' and snapshot.ReadyForVictory
                 and not snapshot.AdapterError
         end
         if snapshot and not err then err = snapshot.Error or snapshot.AdapterError end
+        if not err and snapshot and snapshot.State == 'Succeeded' and snapshot.BossState == 'WaitingPlayground' then
+            run.WaitingPlayground = true
+            -- 首帧同步采集一次当前人数，让顶部「前往操场 (0/N)」立即可见。
+            local entries = collectLivingPlaygroundEntries(gm, encounter)
+            snapshot, err = gm.ZombieDefenseService:StepPlaygroundBoss(encounter, entries, waitForRevive)
+            if snapshot and not err then err = snapshot.Error or snapshot.AdapterError end
+        end
         publish(point,snapshot,err or (not snapshot and 'MISSING_SNAPSHOT' or nil),KismetSystemLibrary.GetGameTimeInSeconds(gm))
-        if err or not snapshot or snapshot.State == 'Succeeded' or snapshot.State == 'Failed' then
+        if err or not snapshot or snapshot.State == 'Failed'
+            or (snapshot.State == 'Succeeded' and snapshot.BossState ~= 'WaitingPlayground') then
             UGCTimerUtility.RemoveLuaTimer(run.Timer)
             owners[gm][encounter] = nil
         end

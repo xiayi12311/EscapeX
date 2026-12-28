@@ -35,7 +35,20 @@ local ShopPresentation = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense
 local BossBreakAim=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossBreakAim')
 local PaidRevive = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidRevive')
 local PaidReviveView = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidReviveView')
-local PlayerController={}
+local GroundRouteView = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteView')
+local PlayerController={GroundGuidePoints={}}
+
+-- 注册同步给本地客户端的地面引导折线点，断线重连后可自动恢复当前路径。
+function PlayerController:GetReplicatedProperties()
+    return 'GroundGuidePoints'
+end
+
+-- 服务端更新路径后立即刷新本地流动箭头，避免等待下一次绘制周期。
+function PlayerController:OnRep_GroundGuidePoints()
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        GroundRouteView.Refresh(self)
+    end
+end
 
 -- The controller is the stable local-session owner: pawns are replaced on respawn, so the
 -- focus layer is armed here and follows pawn identity changes (see DeskFocusPresentation
@@ -49,6 +62,7 @@ function PlayerController:ReceiveBeginPlay()
     ZombieStartFocus.Begin(self)
     ZombieBoardFocus.Begin(self)
     ZombieWaveHUD.Begin(self)
+    GroundRouteView.Begin(self)
     PushPullPresentation.Monitor()
     OpeningGuide.Play(self, StartSequence.PlayLocal)
     ClassroomHUD.Begin(self)
@@ -67,6 +81,7 @@ function PlayerController:ReceiveEndPlay(reason)
     ShopPresentation.Close(self)
     ZombieBoardFocus.End(self)
     ZombieWaveHUD.End(self)
+    GroundRouteView.End(self)
     ClassroomHUD.End(self)
     Class2Gym.ClearLocal(self)
     GymChase.ClearLocal(self)

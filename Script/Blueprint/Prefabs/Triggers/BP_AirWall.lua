@@ -91,11 +91,29 @@ function AirWall:ApplyDefenseGateState(closed)
     setOpacity(self, 0)
 end
 
+-- 同步守点北侧出口窗空气墙的显示与碰撞，与防守大门共用渐显控制逻辑。
+function AirWall:ApplyDefenseExitGateState(closed)
+    self:ApplyDefenseGateState(closed)
+end
+
+-- 同步操场 Boss 入口空气墙的显示与碰撞，与防守大门共用同一渐显控制逻辑。
+function AirWall:ApplyPlaygroundBossGateState(closed)
+    self:ApplyDefenseGateState(closed)
+end
+
 function AirWall:ReceiveBeginPlay()
     AirWall.SuperClass.ReceiveBeginPlay(self)
     if self:ActorHasTag(DefenseCatalog.DefenseGate.Tag) then
         local state = UGCGameSystem.GetGameState()
         self:ApplyDefenseGateState(valid(state) and state.DefenseGateClosed)
+        if KismetSystemLibrary.IsDedicatedServer(self) then return end
+    elseif DefenseCatalog.DefenseExitGate and self:ActorHasTag(DefenseCatalog.DefenseExitGate.Tag) then
+        local state = UGCGameSystem.GetGameState()
+        self:ApplyDefenseExitGateState(valid(state) and state.DefenseExitGateClosed)
+        if KismetSystemLibrary.IsDedicatedServer(self) then return end
+    elseif DefenseCatalog.PlaygroundBossGate and self:ActorHasTag(DefenseCatalog.PlaygroundBossGate.Tag) then
+        local state = UGCGameSystem.GetGameState()
+        self:ApplyPlaygroundBossGateState(valid(state) and state.PlaygroundBossGateClosed)
         if KismetSystemLibrary.IsDedicatedServer(self) then return end
     end
     local tag = DeskOutcomeConfig.TaggedActorRemovals.RemoveClassAirWalls.Tag

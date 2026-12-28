@@ -5,7 +5,8 @@ local GlobalHUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local M = {}
 local StageKey = 'zombie-defense'
 local EventText = {
-    BossAppeared = {'变异班主任已出现','守点波次已完成'},
+    PlaygroundGather = {'守点完成','请全员前往操场'},
+    BossAppeared = {'变异班主任已出现','操场入口已封锁'},
     BossDefeated = {'变异班主任已击败'},
     Completed = {'守点完成'},
     Failed = {'守点失败'},
@@ -56,7 +57,7 @@ local function showDefenseEvent(c, encounterId, data)
     GlobalHUD.Important(c.pc,event[1],event[2])
 end
 
--- 守点成功或失败时清除阶段，仍接收这一局的 Boss 和结算事件。
+-- 守点成功且已进入 Boss 战或失败时清除阶段；等待全员进操场期间保留阶段引导，仍接收 Boss 和结算事件。
 local function updateDefenseStage(c)
     local stage, stageId
     for _, point in ipairs(UGCActorComponentUtility.GetAllActorsOfClass(c.pc,c.class)) do
@@ -70,7 +71,8 @@ local function updateDefenseStage(c)
             if data and data.Phase then
                 -- 客户端按复制到本地的装置区分提示，地图场次查询仅在服务器生效。
                 local id=KismetSystemLibrary.GetPathName(point)
-                local finished=data.Phase=='Succeeded' or data.Phase=='Failed'
+                local gathering=data.Phase=='Succeeded' and data.BossState=='WaitingPlayground'
+                local finished=(data.Phase=='Succeeded' and not gathering) or data.Phase=='Failed'
                 if not finished and (not stage or id<stageId) then
                     stage,stageId=data,id
                 end
@@ -78,15 +80,20 @@ local function updateDefenseStage(c)
             end
         end
     end
+    local gathering=stage and stage.Phase=='Succeeded' and stage.BossState=='WaitingPlayground'
+    local title=gathering and '前往操场' or (stage and '守住装置' or nil)
     local count=stage and stage.CountText
-    local percent=stage and stage.Percent
-    local fractions=stage and stage.WaveStartFractions
-    local reached=stage and stage.ReachedWaves
-    if stageId==c.stageId and count==c.count and percent==c.percent
+    local percent=stage and (gathering
+        and ((stage.PlaygroundTotal and stage.PlaygroundTotal>0)
+            and math.min(1,(stage.PlaygroundInside or 0)/stage.PlaygroundTotal) or 0)
+        or stage.Percent)
+    local fractions=(not gathering) and stage and stage.WaveStartFractions or nil
+    local reached=(not gathering) and stage and stage.ReachedWaves or nil
+    if stageId==c.stageId and title==c.title and count==c.count and percent==c.percent
         and fractions==c.fractions and reached==c.reached then return end
-    c.stageId,c.count,c.percent=stageId,count,percent
+    c.stageId,c.title,c.count,c.percent=stageId,title,count,percent
     c.fractions,c.reached=fractions,reached
-    GlobalHUD.SetStage(c.pc, StageKey, stage and {Priority=20, Title='守住装置',
+    GlobalHUD.SetStage(c.pc, StageKey, stage and {Priority=20, Title=title,
         CountText=count, Percent=percent, HideHint=true,
         MarkerFractions=fractions, ReachedMarkers=reached} or nil, true)
 end

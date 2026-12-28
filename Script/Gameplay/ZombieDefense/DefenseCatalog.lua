@@ -6,6 +6,9 @@ local Catalog = {
     EncountersByMap = {ZombieTestMap = 'ZombieTest', UGCmap = 'DefenseMainTest'},
     StartingGold = 200,
     DefenseGate = {Encounter = 'DefenseMainTest', Tag = 'EscapeX.DefenseGate'},
+    -- 守点北侧出口窗在守点期间由独立空气墙封锁，守点成功后自动解除并清空该窗残留木板。
+    DefenseExitGate = {Encounter = 'DefenseMainTest', Tag = 'EscapeX.DefenseExitGate', WindowName = 'DefenseWindow01'},
+    PlaygroundBossGate = {Encounter = 'DefenseMainTest', Tag = 'EscapeX.PlaygroundBossGate'},
     -- 枪械由原生物品编号映射到实际伤害入口。榴弹配置为爆心伤害。
     WeaponDamage = {
         [831103001] = 120,
@@ -26,6 +29,19 @@ local Catalog = {
             Level = 'UGCmap',
             SpawnTag = 'EscapeX.DefenseBossSpawn',
             ClassPath = 'Asset/Blueprint/Prefabs/Monsters/TheHeadTeacherMutated.TheHeadTeacherMutated_C',
+            PlaygroundGateTag = 'EscapeX.PlaygroundBossGate',
+            Playground = {
+                -- 玩家需越过 Cube_2 入口向操场内推进至少 80 cm，避免封门时卡进空气墙碰撞体。
+                SafeInsetDistance = 80,
+                -- 操场引导落点设在入口向内 350 cm，让流动箭头穿过门口指向操场内部。
+                GuideInsetDistance = 350,
+                -- 与 UGCmap 操场围栏 PlaygroundFence_001..076 范围保持一致。
+                Bounds = {
+                    MinX = 18050, MaxX = 23560,
+                    MinY = 27600, MaxY = 37100,
+                    MinZ = -100, MaxZ = 1000,
+                },
+            },
         },
     },
     Enemies = {NormalZombie = {

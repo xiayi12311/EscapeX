@@ -9,6 +9,7 @@ local PushPull = UGCGameSystem.UGCRequire("Script.Gameplay.PushPull.PushPullServ
 local Capture = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CaptureService")
 local Class2Gym = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local FirstPerson = UGCGameSystem.UGCRequire("Script.Gameplay.FirstPerson")
+local GroundRoute = UGCGameSystem.UGCRequire("Script.Gameplay.Route.GroundRouteService")
 
 local function defenseService(gameMode)
     if gameMode.ZombieDefenseService then return gameMode.ZombieDefenseService end
@@ -49,10 +50,14 @@ function UGCGameMode:ReceiveBeginPlay()
     DeskSearch.Setup(self)
     Capture.Setup(self)
     PushPull.Setup(self)
-    if self:HasAuthority() then startBoardInstalls(self) end
+    if self:HasAuthority() then
+        startBoardInstalls(self)
+        GroundRoute.Setup(self)
+    end
 end
 
 function UGCGameMode:ReceiveEndPlay(Reason)
+    GroundRoute.Shutdown(self)
     PaidRevive.Shutdown(self)
     self:ShutdownZombieDefense()
     Class2Gym.Shutdown(self)
@@ -73,6 +78,7 @@ function UGCGameMode:UGC_PlayerLoginEvent(PlayerController)
                 .SyncSchoolFunds(self, key, UGCGameSystem.GetPlayerStateByPlayerController(PlayerController))
             UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnLogin(self, key)
         end
+        GroundRoute.RefreshAll(self, false)
     end
 end
 
@@ -81,6 +87,7 @@ end
 -- team open; the roster entry is kept for reconnect.
 function UGCGameMode:UGC_PlayerExitEvent(PlayerController)
     if not self:HasAuthority() then return end
+    GroundRoute.OnPlayerExit(self, PlayerController)
     local key = UGCGameSystem.GetPlayerKeyByPlayerController(PlayerController)
     if type(key) ~= 'number' or key < 0 then return end
     -- A player who leaves cannot finish a board; release it before the roster
@@ -160,6 +167,7 @@ function UGCGameMode:UGC_PlayerRespawnEvent(RespawnedController)
         if type(key) == 'number' and key >= 0 then
             UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnLogin(self, key, true)
         end
+        GroundRoute.RefreshAll(self, false)
     end
 end
 
