@@ -265,6 +265,8 @@ function M:RegisterCrate(actor, crateId)
         CrateId = crateId,
         SessionId = self.nextSession,
         Revision = 0,
+        -- 任意玩家首次成功进入推拉后置为 true 并随快照复制，用于关闭客户端高亮引导。
+        Interacted = false,
         Enabled = true,
         FaceEnabled = M.FacePermissions(actor),
         X = 0, Y = 0, Z = 0, Yaw = 0,
@@ -405,6 +407,8 @@ function M:RequestEntry(actor, playerKey, playerLocation, now)
     }
     rec.Participants[playerKey] = p
     self.players[playerKey] = {actor = actor, participant = p}
+    -- 进入推拉即视为玩家与箱子发生交互，本局不再显示高亮引导。
+    rec.Interacted = true
     markDirty(rec)
     return p
 end
@@ -615,6 +619,7 @@ function M:Snapshot(actor)
         CrateId = rec.CrateId,
         SessionId = rec.SessionId,
         Revision = rec.Revision,
+        Interacted = rec.Interacted == true,
         Enabled = rec.Enabled,
         FaceEnabled = rec.FaceEnabled,
         Rail = rec.Rail and {Progress=rec.Rail.Progress, Length=rec.Rail.Length, Endpoint=rec.Rail.Endpoint} or nil,

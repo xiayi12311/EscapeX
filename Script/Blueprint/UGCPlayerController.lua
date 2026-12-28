@@ -36,6 +36,7 @@ local BossBreakAim=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossB
 local PaidRevive = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidRevive')
 local PaidReviveView = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidReviveView')
 local GroundRouteView = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteView')
+local GuideHighlightView = UGCGameSystem.UGCRequire('Script.Gameplay.Guide.GuideHighlightView')
 local PlayerController={GroundGuidePoints={}}
 
 -- 注册同步给本地客户端的地面引导折线点，断线重连后可自动恢复当前路径。
@@ -63,6 +64,7 @@ function PlayerController:ReceiveBeginPlay()
     ZombieBoardFocus.Begin(self)
     ZombieWaveHUD.Begin(self)
     GroundRouteView.Begin(self)
+    GuideHighlightView.Begin(self)
     PushPullPresentation.Monitor()
     OpeningGuide.Play(self, StartSequence.PlayLocal)
     ClassroomHUD.Begin(self)
@@ -82,6 +84,7 @@ function PlayerController:ReceiveEndPlay(reason)
     ZombieBoardFocus.End(self)
     ZombieWaveHUD.End(self)
     GroundRouteView.End(self)
+    GuideHighlightView.End(self)
     ClassroomHUD.End(self)
     Class2Gym.ClearLocal(self)
     GymChase.ClearLocal(self)

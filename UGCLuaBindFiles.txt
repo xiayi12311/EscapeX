@@ -87,6 +87,8 @@ Script/Gameplay/Desk/DeskSearchManager.lua
 Script/Gameplay/Desk/DeskSearchService.lua
 Script/Gameplay/Desk/DeskTeacherSpawner.lua
 Script/Gameplay/FirstPerson.lua
+Script/Gameplay/Guide/GuideHighlightConfig.lua
+Script/Gameplay/Guide/GuideHighlightView.lua
 Script/Gameplay/Gym/Class2Gym.lua
 Script/Gameplay/Gym/GymChase.lua
 Script/Gameplay/Gym/GymStage.lua

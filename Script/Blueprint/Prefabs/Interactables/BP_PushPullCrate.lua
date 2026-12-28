@@ -47,6 +47,8 @@ local Crate = {CrateState = {
     CrateId = '',
     SessionId = 0,
     Revision = 0,
+    -- 任意玩家首次进入推拉后由服务端置为 true，客户端据此关闭高亮引导。
+    Interacted = false,
     Enabled = false,
     MotionSpeed = 0,
     MotionDirX = 0,
