@@ -3,6 +3,7 @@ local WorldPoints = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.Defe
 local Engine = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEngineAdapter')
 local PlaygroundGate = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefensePlaygroundGate')
 local GroundRoute = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteService')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local Service = {}
 Service.__index = Service
 local active = setmetatable({}, {__mode = 'k'})
@@ -231,6 +232,8 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     setDefenseGate(self, encounterId, true)
     setDefenseExitGate(self, encounterId, true)
     GroundRoute.RefreshAll(self.Context, true)
+    -- 装置启动成功后向全队播报充能倒计时提示。
+    VoiceOver.PlayAll(self.Context, 'VO035')
     return true
 end
 
@@ -466,6 +469,11 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         if state == 'Succeeded' then
             clearExitWindowBoards(self, encounterId, run)
             setDefenseExitGate(self, encounterId, false)
+            if not run.ExitOpenVOPlayed then
+                run.ExitOpenVOPlayed = true
+                -- 守点成功、北侧出口开放时全队播报反击台词。
+                VoiceOver.PlayAll(self.Context, 'VO039')
+            end
             if run.BossPlan and run.PlaygroundSpec then
                 if not run.BossState then
                     run.BossState = 'WaitingPlayground'
@@ -476,6 +484,11 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
                 spawnBoss(self.Context, run)
             end
         else
+            if not run.FailedVOPlayed then
+                run.FailedVOPlayed = true
+                -- 守点失败结算时全队播报重新开始提示。
+                VoiceOver.PlayAll(self.Context, 'VO044')
+            end
             local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
             Equipment.Close(run)
         end
@@ -490,6 +503,8 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         run.FlamethrowerUnlocked = true
         local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
         Equipment.Unlock(self.Context, encounterId, run, self.Catalog.FlamethrowerReward)
+        -- 充能完成并解锁火焰喷射器领取时全队播报。
+        VoiceOver.PlayAll(self.Context, 'VO038')
     end
     local requests, spawnError = session:ClaimSpawns(now)
     if not requests then
@@ -532,6 +547,11 @@ function Service:StepPlaygroundBoss(encounterId, entries, waitingRevive)
     }
     if evaluation.Ready then
         setPlaygroundBossGate(self, encounterId, true)
+        if not run.PlaygroundGateVOPlayed then
+            run.PlaygroundGateVOPlayed = true
+            -- 全员进入操场触发封门与 Boss 刷新时全队播报。
+            VoiceOver.PlayAll(self.Context, 'VO040')
+        end
         spawnBoss(self.Context, run)
         GroundRoute.RefreshAll(self.Context, true)
     end
@@ -665,6 +685,11 @@ function Service:DamageBoard(encounterId, pointId, amount, now)
         playBoardDamage(window.Actor, hit)
         publishBoardSlots(window)
         if hit.Destroyed > 0 then publishBoardInteraction(run.Barricade, true) end
+        if not run.FirstWindowHitVOPlayed then
+            run.FirstWindowHitVOPlayed = true
+            -- 本局首个窗口木板受击时全队播报封窗提示。
+            VoiceOver.PlayAll(self.Context, 'VO036')
+        end
     end
     return hit, reason
 end

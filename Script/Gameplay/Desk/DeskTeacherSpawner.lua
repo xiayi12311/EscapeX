@@ -5,6 +5,7 @@ local Capture = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCapture")
 local Config = UGCGameSystem.UGCRequire("Script.Gameplay.Desk.DeskOutcomeConfig")
 local DeskClock = UGCGameSystem.UGCRequire("Script.Gameplay.Interaction.DeskClock")
 local Speech = UGCGameSystem.UGCRequire("Script.Gameplay.CharacterSpeech.CharacterSpeech")
+local VoiceOver = UGCGameSystem.UGCRequire("Script.Gameplay.VoiceOver.VoiceOverService")
 -- Count trigger entry: DeskOutcomeConfig.CountTriggers dispatches by opened count.
 local SECOND_ROUTE_GROUP = 'HT_Route1'
 local function valid(x) return x ~= nil and KismetSystemLibrary.IsValid(x) end
@@ -21,6 +22,8 @@ local function enableSecondRoute(gm)
         return false
     end
     gm.DeskSecondRouteEnabled = true
+    -- 第七次有效搜索首次开启第二巡逻组时，向全队播报班主任的追问。
+    VoiceOver.PlayAll(gm, 'VO020')
     log('Enabled second patrol group '..SECOND_ROUTE_GROUP)
     return true
 end
@@ -102,8 +105,10 @@ end
 function Service.OnCompleted(gm, count)
     if not valid(gm) or not gm:HasAuthority() then return end
     if type(count) ~= 'number' then log('ERROR: completed event missing count'); return end
-    if count == 2 then
+    if count == 2 and not gm.DeskTeacherReached then
         gm.DeskTeacherReached = true
+        -- 第二次有效搜索首次达标时班主任进场，全队播报其查纪律台词。
+        VoiceOver.PlayAll(gm, 'VO013')
         if valid(gm.DeskTeacherSpawnPoint) then
             prepareTeacherClass(gm)
             trySpawn(gm)

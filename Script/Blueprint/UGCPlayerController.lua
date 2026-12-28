@@ -37,6 +37,7 @@ local PaidRevive = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidRevive')
 local PaidReviveView = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidReviveView')
 local GroundRouteView = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteView')
 local GuideHighlightView = UGCGameSystem.UGCRequire('Script.Gameplay.Guide.GuideHighlightView')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local PlayerController={GroundGuidePoints={}}
 
 -- 注册同步给本地客户端的地面引导折线点，断线重连后可自动恢复当前路径。
@@ -91,6 +92,7 @@ function PlayerController:ReceiveEndPlay(reason)
     GlobalHUD.End(self)
     OpeningGuide.Stop(self)
     StartSequence.StopLocal(self)
+    VoiceOver.StopLocal(self)
     PlayerController.SuperClass.ReceiveEndPlay(self,reason)
 end
 
@@ -118,7 +120,8 @@ function PlayerController:GetAvailableServerRPCs()
         'RPC_Client_HospitalShopState', 'ServerBuyDisplayCommodity',
         'ServerRequestZombieBoard', 'ServerCompleteZombieBoard', 'ServerCancelZombieBoard', 'ClientZombieBoardResult',
         'ServerRequestZombieReward', 'ClientZombieRewardResult',
-        'ServerRequestBossBreakShot', 'ServerPaidReviveChoose', 'ClientPaidReviveState', 'ClientPaidReviveBuy'
+        'ServerRequestBossBreakShot', 'ServerPaidReviveChoose', 'ClientPaidReviveState', 'ClientPaidReviveBuy',
+        'ClientPlayVoiceOver'
 end
 
 -- 将本控制器的死亡选择交给服务器；客户端不能指定其他玩家。
@@ -172,6 +175,13 @@ end
 
 function PlayerController:ClientSchoolTip(text)
     if self==UGCGameSystem.GetLocalPlayerController() then GlobalHUD.Text(self,text) end
+end
+
+-- 接收服务端派发的一次性配音与字幕播报请求，避免晚加入客户端补播历史语音。
+function PlayerController:ClientPlayVoiceOver(voId, serial, queueFlag)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        VoiceOver.PlayLocal(self, voId, serial, {Queue = queueFlag == true})
+    end
 end
 
 function PlayerController:ServerRequestBossBreakShot(point, weapon, shotId, x, y, z, dx, dy, dz, cx, cy, cz)
@@ -296,7 +306,7 @@ function PlayerController:ClientDeskRewardReceived(itemId,count)
     GlobalHUD.Item(self,name,count,icon)
 end
 
--- 通过数据表行显示随机物品的获得提示和剧情文字。
+-- 通过数据表行显示随机物品的获得提示、剧情文字及绑定配音。
 function PlayerController:ClientDeskContentFound(outcomeId)
     if self~=UGCGameSystem.GetLocalPlayerController() then return end
     local outcome=DeskOutcomes.GetOutcome(outcomeId)
@@ -308,7 +318,14 @@ function PlayerController:ClientDeskContentFound(outcomeId)
     else
         ugcprint('[DeskSearch] Missing notification label for '..outcomeId)
     end
-    GlobalHUD.Text(self,row.Tip)
+    -- 绑定了专属配音的课桌物品（暑假作业/蜘蛛/发霉面包）由配音系统同步呈现音频与字幕，
+    -- 避免原底部提示与配音字幕连续排队导致音画错位。
+    local voId = VoiceOver.GetDeskContentVoiceId(outcomeId)
+    if voId then
+        VoiceOver.PlayLocal(self, voId)
+    else
+        GlobalHUD.Text(self,row.Tip)
+    end
 end
 
 function PlayerController:ClientDeskSearchRejected(sequence,reason)

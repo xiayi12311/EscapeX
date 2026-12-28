@@ -5,6 +5,9 @@ local bindings = setmetatable({}, {__mode = 'k'})
 local behaviorPauseReason = "ZombieDefenseNavigation"
 local vaultInterruptReason = 1 -- EPESkillDeActivateReason.Interrupt
 local pathSuccess = 3 -- ENavigationQueryResult.Success
+local idleState = 'PawnState.Movement.Idle'
+local walkingState = 'PawnState.Movement.Walking'
+local moveRequestSuccessful = 2 -- EPathFollowingRequestResult.RequestSuccessful
 
 local function boardAttackActive(binding)
     return binding.BoardAttack and binding.BoardAttack:IsActivating()
@@ -17,6 +20,36 @@ local function setBehaviorPaused(actor, binding, paused)
         UGCGenericCharacterSystem.PauseBehavior(actor, behaviorPauseReason)
     else
         UGCGenericCharacterSystem.ResumeBehavior(actor, behaviorPauseReason)
+    end
+end
+
+-- 结束脚本寻路期间的行走状态：退出 Walking、恢复 Idle 可用，并补回 Idle，
+-- 让被暂停行为树的僵尸停下后回到待机动画。
+local function stopScriptWalking(actor, binding)
+    local walk = binding.ScriptWalking
+    if not walk then return end
+    binding.ScriptWalking = nil
+    if not KismetSystemLibrary.IsValid(actor) then return end
+    if walk.OwnsWalking then UGCPersistEffectSystem.LeaveDynamicState(actor, walkingState) end
+    UGCPersistEffectSystem.SetDynamicStateDisabled(actor, idleState, false)
+    -- 新生成的僵尸可能尚未进入 Idle 就开始了脚本寻路，因此停下时直接确保回到 Idle。
+    if UGCGenericCharacterSystem.IsAlive(actor)
+        and not UGCPersistEffectSystem.HasDynamicState(actor, idleState) then
+        UGCPersistEffectSystem.EnterDynamicState(actor, idleState)
+    end
+end
+
+-- 进入脚本寻路行走状态。行为树被暂停时引擎不会自动切换行走状态，
+-- 需手动压制 Idle 并进入 Walking，否则僵尸会保持待机姿势平移滑步。
+local function startScriptWalking(actor, binding)
+    if binding.ScriptWalking then return end
+    local walk = {}
+    binding.ScriptWalking = walk
+    UGCPersistEffectSystem.SetDynamicStateDisabled(actor, idleState, true)
+    walk.OwnsWalking = UGCPersistEffectSystem.EnterDynamicState(actor, walkingState)
+    if not walk.OwnsWalking then
+        stopScriptWalking(actor, binding)
+        ugcprint('[ZombieDefense] 无法进入行走状态: ' .. tostring(KismetSystemLibrary.GetObjectName(actor)))
     end
 end
 
@@ -186,6 +219,7 @@ function Adapter.StartBoardAttack(actor, window, plan)
         window.BoardRoot:K2_GetComponentLocation()).Yaw
     local facing = {Pitch = 0, Yaw = yaw, Roll = 0}
     controller:StopMovement()
+    stopScriptWalking(actor, binding)
     controller:K2_ClearFocus()
     actor.CharacterMovement:StopMovementImmediately()
     controller:SetControlRotation(facing)
@@ -218,6 +252,7 @@ function Adapter.StopVault(actor, landed)
     local cast = binding and binding.Vault
     if not cast then return end
     binding.Vault = nil
+    stopScriptWalking(actor, binding)
     if not KismetSystemLibrary.IsValid(actor) then return end
     if cast.Skill:IsActivating() then
         cast.Skill:DeActivateSkill(landed and 0 or vaultInterruptReason)
@@ -253,6 +288,7 @@ function Adapter.StartVault(actor, plan, landing)
     setBehaviorPaused(actor, bindings[actor], true)
     UGCGenericCharacterSystem.StopMove(actor)
     controller:StopMovement()
+    stopScriptWalking(actor, bindings[actor])
     controller:K2_ClearFocus()
     actor.CharacterMovement:StopMovementImmediately()
     local capsule = actor.CapsuleComponent
@@ -427,6 +463,7 @@ function Adapter.Release(actor)
     if not binding then return end
     Adapter.StopVault(actor, false)
     Adapter.StopBoardAttack(actor, true)
+    stopScriptWalking(actor, binding)
     if (binding.Player or binding.BehaviorPaused) and KismetSystemLibrary.IsValid(actor)
         and UGCGenericCharacterSystem.IsAlive(actor) then
         if binding.Player then actor:RemoveForceHatredTarget() end
@@ -552,6 +589,7 @@ local function applyTarget(actor, binding, target, controller, stopRadius)
     if changed then
         Adapter.StopBoardAttack(actor, false)
         UGCGenericCharacterSystem.StopMove(actor)
+        stopScriptWalking(actor, binding)
         if binding.Player and not player then actor:RemoveForceHatredTarget() end
         if player then actor:SetForceHatredTarget(player) end
         binding.Player, binding.PlayerKey, binding.PointId = player, target and target.PlayerKey, pointId
@@ -563,8 +601,9 @@ local function applyTarget(actor, binding, target, controller, stopRadius)
         local from = actor:GetNavAgentLocation()
         local dx,dy = from.X-destination.X,from.Y-destination.Y
         if dx*dx+dy*dy <= stopRadius^2 then return end
-        controller:MoveToLocation(destination, stopRadius, false, true, false, false,
+        local result = controller:MoveToLocation(destination, stopRadius, false, true, false, false,
             controller.DefaultNavigationFilterClass, false, false)
+        if result == moveRequestSuccessful then startScriptWalking(actor, binding) end
     end
 end
 
@@ -576,6 +615,13 @@ function Adapter.UpdateTargeting(plan, actors, dying, now, barricade, vaults)
     for _, enemyId in ipairs(ids) do
         local actor = actors[enemyId]
         local binding = bindings[actor]
+        -- 路径走完或被停止时退出脚本行走状态，让僵尸回到待机动画。
+        if binding and binding.ScriptWalking and not binding.Vault and KismetSystemLibrary.IsValid(actor) then
+            local walkController = actor:GetController()
+            if not KismetSystemLibrary.IsValid(walkController) or walkController:GetMoveStatus() == 0 then
+                stopScriptWalking(actor, binding)
+            end
+        end
         if binding and not binding.Vault and not dying[enemyId]
             and KismetSystemLibrary.IsValid(actor) and UGCGenericCharacterSystem.IsAlive(actor)
             and (not binding.RepathAt or now >= binding.RepathAt

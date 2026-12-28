@@ -8,6 +8,7 @@ local Stock = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseSho
 local M = {}
 local current
 local ShopView = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DefenseShopPresentation")
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local function valid(o) return o ~= nil and KismetSystemLibrary.IsValid(o) end
 local function clear(c)
     if valid(c.target) then UGCGameSystem.DrawOutline(c.target, false, UI.OutlineThickness, UI.OutlineColor) end
@@ -165,6 +166,11 @@ function M.Update()
         c.widget:ResetWorldAnchor()
     end
     updateDisplay(c, pawn)
+    -- 本地玩家首次聚焦尚未启动的保安室启动点时，仅本人播报一次“看到喷射器”台词。
+    if valid(point) and not shop and not display and not point.DefenseStarted and not c.playedSawFlamethrowerVO then
+        c.playedSawFlamethrowerVO = true
+        VoiceOver.PlayLocal(c.pc, 'VO034')
+    end
     local show = valid(point) and not display
     local reward = show and not shop and Start.RewardRunId(point, pawn, c.key)
     if reward == c.claimedReward then reward = nil end

@@ -71,23 +71,29 @@ local function findNamedActor(pc, classPath, targetName)
     return nil
 end
 
--- 判断课桌是否已被任意玩家交互过。
--- 课桌进入搜索或已打开即视为发生过交互；按 ResetVersion 记忆本局状态，
--- 避免搜索中断回到 Closed 后重新亮起，同时允许 GM 重置后的新一轮重新引导。
+-- 判断开局课桌是否已结束高亮引导。
+-- 任意玩家一旦开始/完成搜桌、教室空气墙已解除，或该课桌本局曾离开 Closed 状态，
+-- 均永久关闭开局高亮；后续被班主任抓住触发洗牌重置（ResetVersion 递增）不再重新亮起。
 local function isDeskInteracted(state, desk)
-    local deskState = desk.DeskState
-    if not deskState then return false end
-    local version = deskState.ResetVersion or 0
-    local memory = state.DeskMemory[desk]
-    if memory and memory.ResetVersion ~= version then
-        state.DeskMemory[desk] = nil
-        memory = nil
+    if state.DeskInteracted then return true end
+    local gameState = UGCGameSystem.GetGameState()
+    if valid(gameState) then
+        if gameState.ClassAirWallsRemoved then
+            state.DeskInteracted = true
+            return true
+        end
+        local progress = gameState.ClassroomSearchProgress
+        if progress and (progress.Started == true or progress.Completed == true) then
+            state.DeskInteracted = true
+            return true
+        end
     end
-    if deskState.State ~= 'Closed' then
-        state.DeskMemory[desk] = {ResetVersion = version}
+    local deskState = desk.DeskState
+    if deskState and deskState.State ~= 'Closed' then
+        state.DeskInteracted = true
         return true
     end
-    return memory ~= nil
+    return false
 end
 
 -- 汇总当前应当保持高亮的目标集合及其组件过滤规则：
@@ -148,7 +154,7 @@ function View.Begin(pc)
     if UGCGameSystem.IsServer() or not valid(pc) then return end
     if pc ~= UGCGameSystem.GetLocalPlayerController() then return end
     if states[pc] then View.End(pc) end
-    local state = {Highlighted = {}, DeskMemory = {}, Desk = nil}
+    local state = {Highlighted = {}, DeskInteracted = false, Desk = nil}
     states[pc] = state
     state.Timer = UGCTimerUtility.CreateLuaTimer(Config.RefreshInterval, function()
         refresh(pc)

@@ -2,6 +2,7 @@
 -- End 中调用 Receive 或 End。台词来自 DT_CharacterSpeech，布局由 WBP_CharacterSpeech 控制。
 local Speech = {}
 local Clock = UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local TablePath = 'Data/Table/Customized/CharacterSpeech/DT_CharacterSpeech'
 local RefreshInterval = 0.1
 local VoiceStartWindow = 0.45
@@ -16,8 +17,9 @@ local function log(message)
     ugcprint('[CharacterSpeech] '..message)
 end
 
--- ******服务端统一选行，只复制行名、事件代次和时间，保证多人看到同一句。******
-function Speech.PlayCue(actor, cue)
+-- ******服务端统一选行，只复制行名、事件代次、可选配音编号和时间，保证多人看到同一句。******
+-- 参数 overrideVoId 可选，用于在同一 Cue 下覆盖默认配音（如追击班主任抓人播 VO027）。
+function Speech.PlayCue(actor, cue, overrideVoId)
     if not actor:HasAuthority() then return false end
     local profile = actor.SpeechProfile
     if not profile or profile == '' then return false end
@@ -34,7 +36,7 @@ function Speech.PlayCue(actor, cue)
                 or not (duration>0 and duration<math.huge) then
                 log('ERROR: invalid Text or Duration in row '..tostring(id))
             else
-                candidates[#candidates+1] = {Id=tostring(id), Duration=duration}
+                candidates[#candidates+1] = {Id=tostring(id), Duration=duration, AudioPath=row.AudioPath}
             end
         end
     end
@@ -45,12 +47,21 @@ function Speech.PlayCue(actor, cue)
     local now = Clock.ServerNow(actor)
     if not now then return false end
     local choice = candidates[math.random(#candidates)]
+    -- 数据表行未配置 AudioPath 时，自动衔接 VoiceOverConfig 中绑定的角色配音。
+    local voiceId = nil
+    if not choice.AudioPath or choice.AudioPath == '' then
+        voiceId = overrideVoId or VoiceOver.GetSpeechCueBinding(profile, cue)
+    end
     local previous = actor.CharacterSpeechState
     actor.CharacterSpeechState = {
         RowId=choice.Id, Serial=(previous and previous.Serial or 0)+1,
         StartedAt=now, ExpiresAt=now+choice.Duration,
+        VoiceId=voiceId,
     }
     actor:ForceNetUpdate()
+    if voiceId then
+        VoiceOver.PlayAll(actor, voiceId, {Queue = (cue == 'Leave')})
+    end
     return true
 end
 
@@ -149,7 +160,14 @@ local function update(actor, view)
             return
         end
         widget:SetVisibility(ESlateVisibility.HitTestInvisible)
-        label:SetText(view.Row.Text)
+        local text = view.Row.Text
+        if (not view.Row.AudioPath or view.Row.AudioPath == '') and view.State.VoiceId then
+            local voEntry = VoiceOver.ResolveEntry(view.State.VoiceId)
+            if voEntry and type(voEntry.Subtitle) == 'string' and voEntry.Subtitle ~= '' then
+                text = voEntry.Subtitle
+            end
+        end
+        label:SetText(text)
         view.Label = label
     end
     local visible = canSee(actor,view,component:K2_GetComponentLocation())

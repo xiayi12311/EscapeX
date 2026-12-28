@@ -8,6 +8,7 @@ function GM:Register(_)
         EscapeX = {
             ['玩法调试'] = {
                 {ui.ItemTypeEnum.TextInput, {{'设置搜桌次数', '非负整数'}, {'下一次成功搜索从这个次数加一'}}, 'S_SetDeskCount'},
+                {ui.ItemTypeEnum.TextInput, {{'播放配音', 'VO001~VO048'}, {'输入 VO001~VO048 或数字，试听配音与字幕'}}, 'S_PlayVO'},
                 {button, {{'重置守点'}, {'移除守点敌人并恢复为可开战'}}, 'S_ResetDefense'},
                 {button, {{'物品、子弹不消耗'}, {'保留使用掉的道具及枪械弹药'}}, 'S_ToggleFreeSupplies'},
                 {button, {{'背包高容量'}, {'仅当前角色有效，关闭后恢复'}}, 'S_ToggleBackpack'},
@@ -91,6 +92,29 @@ function GM:S_ResetDefense(_, controller)
         local ok, reason = mode:ResetZombieDefenseForGM()
         return ok and '守点已重置，可以重新开战' or '守点重置失败：'..tostring(reason)
     end)
+end
+
+-- GM 试听任意配音（允许 Reserved；废弃或无效编号明确提示原因）。
+function GM:S_PlayVO(param, controller)
+    if not authorized(controller) then return end
+    local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+    local entry, detail = VoiceOver.ResolveEntry(param, {AllowReserved = true})
+    if not entry then
+        local messages = {
+            INVALID_ID = '无效的配音编号，请输入 VO001~VO048 或 1~48',
+            NOT_FOUND = '未找到该配音编号',
+            DEPRECATED = '该配音已废弃，禁止播放',
+        }
+        controller:RPC_Client_PopupTip(messages[detail] or ('无法播放配音：'..tostring(detail)))
+        return
+    end
+    local sent = VoiceOver.PlayAll(controller, detail, {AllowReserved = true})
+    if type(sent) == 'number' and sent > 0 then
+        controller:RPC_Client_PopupTip('已播放配音 '..tostring(detail))
+    else
+        ugcprint('[EscapeX GM] S_PlayVO failed id='..tostring(detail)..' sent='..tostring(sent))
+        controller:RPC_Client_PopupTip('播放失败：没有可接收的玩家或服务尚未就绪')
+    end
 end
 
 function GM:S_ToggleFreeSupplies(_, controller)

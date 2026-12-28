@@ -32,7 +32,12 @@ function C.begin(p, target)
     d.capture = {id = detail, elapsed = 0, claimTried = 0}
     H.stop(p)
     -- 只有服务端成功建立抓捕会话后才宣告抓住，避免误报失败的抓取。
-    Speech.PlayCue(p, 'Catch')
+    -- 逃往体育馆/屋顶追逐阶段的班主任使用专属配音 VO027。
+    if p.HTIsClass2GymChase then
+        Speech.PlayCue(p, 'Catch', 'VO027')
+    else
+        Speech.PlayCue(p, 'Catch')
+    end
     trace(p, target, string.format('capture_begin session=%s', tostring(detail)))
     return true, detail
 end

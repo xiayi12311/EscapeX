@@ -1,8 +1,29 @@
 -- Local open-match LevelSequence + server control locks (TeacherShow/Capture pattern).
 -- Play is client-local; freeze/restore is authority-only via PC ServerRPCs.
 local M = {}
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local VoiceOverConfig = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverConfig')
 
 local DEFAULT_RELATIVE_PATH = 'Asset/Sequences/LS_Start.LS_Start'
+
+-- 按配置与实测时长计算开场三条广播的延迟，VO002/VO003 依次接在上一条播完之后。
+local function buildOpeningSteps()
+    local settings = VoiceOverConfig.OpeningSequence or {}
+    local entries = VoiceOverConfig.Entries or {}
+    local firstDelay = tonumber(settings.BellDelaySeconds) or 0
+    local function audioSeconds(id)
+        local entry = entries[id]
+        local seconds = entry and tonumber(entry.AudioDuration)
+        return seconds or 0
+    end
+    local secondDelay = firstDelay + audioSeconds('VO001') + (tonumber(settings.RepeatGapSeconds) or 0)
+    local thirdDelay = secondDelay + audioSeconds('VO002') + (tonumber(settings.GlitchGapSeconds) or 0)
+    return {
+        {Id = 'VO001', Delay = firstDelay},
+        {Id = 'VO002', Delay = secondDelay},
+        {Id = 'VO003', Delay = thirdDelay},
+    }
+end
 
 -- Same tags as CaptureService / BP_TeacherShowTrigger. SetDynamicStateDisabled is
 -- reference-counted per tag, so our GameMode-owned locks stack with theirs.
@@ -116,9 +137,14 @@ function M.OnFinished(controller)
         controller.StartSequenceActor:K2_DestroyActor()
     end
     controller.StartSequenceActor = nil
-    if controller == UGCGameSystem.GetLocalPlayerController() and controller.StartSequenceFreezeRequested then
-        controller.StartSequenceFreezeRequested = false
-        requestServerRestore(controller)
+    if controller == UGCGameSystem.GetLocalPlayerController() then
+        -- 开场结束恢复操作：清理未播完的开场广播定时，并播放苏醒后的第一句台词。
+        VoiceOver.StopLocal(controller)
+        VoiceOver.PlayLocal(controller, 'VO004')
+        if controller.StartSequenceFreezeRequested then
+            controller.StartSequenceFreezeRequested = false
+            requestServerRestore(controller)
+        end
     end
 end
 
@@ -177,6 +203,8 @@ function M.PlayLocal(controller)
     end
     player.OnFinished:Add(M.OnFinished, controller)
     player:Play()
+    -- 开播后按配置延迟依次播报开场广播（VO001 -> VO002 -> VO003）。
+    VoiceOver.PlaySequenceLocal(controller, buildOpeningSteps())
     ugcprint('[StartSequence] playing ' .. tostring(relative))
 end
 
@@ -184,6 +212,7 @@ function M.StopLocal(controller)
     if not valid(controller) then return end
     if controller ~= UGCGameSystem.GetLocalPlayerController() then return end
     release(controller)
+    VoiceOver.StopLocal(controller)
     if controller.StartSequenceFreezeRequested then
         controller.StartSequenceFreezeRequested = false
         requestServerRestore(controller)

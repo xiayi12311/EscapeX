@@ -6,6 +6,7 @@ local Config = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CaptureConfig')
 local HT = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTCommon')
 local Presentation = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CapturePresentation')
 local GMState = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMPlayerState')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local Service = {}
 
 local LOG = '[HTCapture]'
@@ -411,6 +412,24 @@ local function pawnFor(data)
     return pawn
 end
 
+-- 被绑时判断场上是否还有另一名在线、存活、未退局且未被抓捕/囚禁的队友。
+local function hasFreeTeammate(capturedKey)
+    local manager = active
+    if not manager then return false end
+    for _, pc in pairs(UGCGameSystem.GetAllPlayerController(false) or {}) do
+        if valid(pc) then
+            local key = UGCGameSystem.GetPlayerKeyByPlayerController(pc)
+            if type(key) == 'number' and key >= 0 and key ~= capturedKey then
+                local ok = validatePlayer(key)
+                if ok and not manager:IsBusy(key) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 local function emit(data, kind, reason, post, monster)
     local pawn = pawnFor(data)
     if kind == 'SessionStarted' then
@@ -465,6 +484,10 @@ local function emit(data, kind, reason, post, monster)
             failSession(data.SessionId, 'POST_BIND_OFFSET_FAILED')
             return
         end
+        -- 被绑后若仍有自由存活队友在场，全队播报求救台词。
+        if hasFreeTeammate(data.PlayerKey) then
+            VoiceOver.PlayAll(pawn or (post and post.actor), 'VO017')
+        end
     elseif kind == 'Released' then
         Presentation.SetConcealed(pawn, false)
         setFrozen(pawn, false)
@@ -479,6 +502,11 @@ local function emit(data, kind, reason, post, monster)
                 Z = post.location.Z + bindHeight(post)})
         end
         pawnsBySession[data.SessionId] = nil
+        if reason == 'RESCUED' then
+            VoiceOver.PlayAll(pawn or (post and post.actor), 'VO018')
+        elseif reason == 'BROKE_FREE' then
+            VoiceOver.PlayForPlayer(data.PlayerKey, 'VO019')
+        end
     end
     publishMonster(monster, data)
     if post then publishPost(post, data) end

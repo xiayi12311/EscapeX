@@ -60,12 +60,19 @@ function HUD.Important(pc, title, body, seconds)
     end
 end
 
--- 发送底部纯文字提示，按接收顺序显示。
-function HUD.Text(pc, text, seconds)
+-- 发送底部纯文字提示。
+-- 参数 immediate 为 true 时立即打断当前底部提示并置顶显示，用于与配音同步的字幕。
+function HUD.Text(pc, text, seconds, immediate)
     local view = viewFor(pc)
     if view and type(text)=='string' and text~='' then
         local queue = view.text.Queue
-        queue[#queue+1] = {Title=text, Seconds=seconds or Config.TextSeconds}
+        local entry = {Title=text, Seconds=seconds or Config.TextSeconds}
+        if immediate then
+            view.text.Active = nil
+            table.insert(queue, 1, entry)
+        else
+            queue[#queue+1] = entry
+        end
     end
 end
 

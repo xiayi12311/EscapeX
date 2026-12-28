@@ -3,6 +3,7 @@
 local Clock = UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
 local StageSequence = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.StageSequence')
 local HUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local GymChase = {}
 
 local StageKey = 'gym-chase'
@@ -168,6 +169,10 @@ function GymChase.Enter(trigger)
         local cue = nextPhase=='Active' and gs.GymChasePendingRunCue or nil
         gs.GymChasePendingRunCue = nil
         publish(gs,{Phase=nextPhase,RunCue=cue})
+        -- 起点过场结束进入追逐阶段时向全队播报追女孩台词。
+        if nextPhase == 'Active' then
+            VoiceOver.PlayAll(gs, 'VO031')
+        end
     end,false,'EscapeX.GYMChase')
     return true
 end

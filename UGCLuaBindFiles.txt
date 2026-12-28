@@ -117,6 +117,8 @@ Script/Gameplay/Route/GroundRouteConfig.lua
 Script/Gameplay/Route/GroundRouteService.lua
 Script/Gameplay/Route/GroundRouteView.lua
 Script/Gameplay/StartSequence.lua
+Script/Gameplay/VoiceOver/VoiceOverConfig.lua
+Script/Gameplay/VoiceOver/VoiceOverService.lua
 Script/Gameplay/ZombieDefense/BossBreakAim.lua
 Script/Gameplay/ZombieDefense/BossWeaknessSkill.lua
 Script/Gameplay/ZombieDefense/DefenseBarricade.lua

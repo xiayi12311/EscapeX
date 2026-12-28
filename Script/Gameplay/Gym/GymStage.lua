@@ -1,5 +1,6 @@
 -- 管理体育馆一次性阶段的服务端状态转换，并在本地同步阶段栏与终点标记。
 local GlobalHUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local GymStage = {}
 
 -- 阶段状态会复制给所有玩家。完成状态仍保留，用于拒绝重复触发。
@@ -53,15 +54,21 @@ function GymStage.Enter(isEndTrigger)
     end
     if not gameState:HasAuthority() then return false end
     local phase = gameState.GymExplorationState
+    local started = false
     if isEndTrigger and phase == GymStage.State.Active then
         gameState.GymExplorationState = GymStage.State.Complete
     elseif not isEndTrigger and phase == GymStage.State.Idle then
         gameState.GymExplorationState = GymStage.State.Active
+        started = true
     else
         return false
     end
     gameState:ForceNetUpdate()
     GymStage.Refresh(gameState)
+    if started then
+        -- 首次进入体育馆看到高台时向全队播报推箱子提示。
+        VoiceOver.PlayAll(gameState, 'VO028')
+    end
     return true
 end
 

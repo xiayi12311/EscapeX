@@ -4,6 +4,7 @@ local StageSequence = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.StageSequenc
 local HUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local Teacher = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTCommon')
 local Desk = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local Class2Gym = {}
 
 -- 体育馆探索的优先级为 30，使第一个到达入口的玩家切换到探索提示。
@@ -93,6 +94,8 @@ local function startTeacher(run, active)
             return
         end
         run.Teacher = mob
+        -- 标记为追击阶段班主任，抓人时走 VO027 而非教室的 VO016。
+        mob.HTIsClass2GymChase = true
         mob.HTChaseSpeed = ChaseSpeed
         UGCGenericCharacterSystem.SetMaxSpeed(mob,ChaseSpeed,0)
         if not Teacher.setGroupEnabled(mob,DisabledRouteGroup,false) then
@@ -121,6 +124,8 @@ local function update(gm, gs, run)
         local now = Clock.ServerNow(gs)
         if not now or now<run.EndsAt then return end
         publish(gs,{Phase='Chasing'})
+        -- 过场结束镜头回正、开始追击的瞬间向全队播报跳窗提示。
+        VoiceOver.PlayAll(gs, 'VO025')
     end
     local active = roster(gm)
     for key in pairs(active) do

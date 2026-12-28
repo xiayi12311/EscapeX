@@ -9,6 +9,7 @@ local Rewards=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskRewards')
 local Class2Gym=UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local Service={}
 local Inventory=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.Inventory')
+local VoiceOver=UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 
 local function valid(obj)
     return obj~=nil and KismetSystemLibrary.IsValid(obj)
@@ -153,6 +154,8 @@ function Service.Get(gm)
 end
 
 local function finishClassroom(gm,data)
+    -- 第十次搜索完成先播报找到钥匙；随后班主任离场台词以 Queue 方式接在其后。
+    VoiceOver.PlayAll(gm, 'VO022')
     TeacherSpawner.BeginReturn(gm,function()
         if removeTaggedActors(gm,Config.TaggedActorRemovals.RemoveClassAirWalls)>0 then
             Class2Gym.OnExitOpened(gm)
