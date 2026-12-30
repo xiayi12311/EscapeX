@@ -33,12 +33,21 @@ local Config = {
         CommodityID = 2000000003,
         HighlightComponents = {'DisplayMesh1', 'DisplayMesh2', 'DisplayMesh3'},
     },
-    -- 保安室可封板窗户：使用窗点上默认隐藏、无碰撞的四条引导边框网格实现窗框高亮。
-    -- 全队完成首次装板或最后一波开放操场出口后关闭高亮并重新隐藏边框网格。
+    -- 保安室窗框角标沿真实饰边布置。窗点上的 WindowGuideAnchor 用 Y/Z 缩放校准单扇窗的宽高。
+    -- 长度以厘米计，动效时长以秒计；缩放只影响两条短边的长度，拐点和线宽保持稳定。
     DefenseWindow = {
         ClassPath = 'Asset/Blueprint/ZombieSurvival/Points/BP_ZS_WindowPoint.BP_ZS_WindowPoint_C',
-        HighlightComponents = {'WindowGuideTop', 'WindowGuideBottom', 'WindowGuideLeft', 'WindowGuideRight'},
-        ToggleVisibility = true,
+        HalfWidth = 73,
+        HalfHeight = 97.5,
+        HorizontalLength = 20,
+        VerticalLength = 25,
+        StrokeWidth = 1.7,
+        Depth = 0.7,
+        Color = {R = 1.0, G = 0.76, B = 0.38, A = 0.52},
+        PulsePeriod = 1.2,
+        PulseMinScale = 0.72,
+        PulseMaxScale = 1.28,
+        AnimationInterval = 1 / 30,
     },
 }
 
