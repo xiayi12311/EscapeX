@@ -340,11 +340,18 @@ TheHeadTeacher.CharacterSpeechState = {RowId='', Serial=0, StartedAt=0, ExpiresA
 -- 复制标记：为 true 时切换为最终 Boss 一阶段战斗模式，屏蔽教室巡逻抓捕与头顶/箭头提示。
 TheHeadTeacher.BossPhase1Mode = false
 
--- 将当前班主任实例切换为一阶段 Boss 表现：解除无敌并允许受击、隐藏教室组件并关闭巡逻提示。
+-- 将当前班主任实例切换为一阶段 Boss 表现：解除无敌并允许受击、开启对玩家阻挡碰撞、隐藏教室组件并关闭巡逻提示。
 local function applyBossPhase1Mode(self)
     if self.BossPhase1Mode ~= true then return end
     self.bCanBeDamaged = true
     self.bInvincible = type(self.bInvincible) == 'number' and 0 or false
+    -- 一阶段 Boss 开启对玩家胶囊体的实体阻挡碰撞（教室巡逻版保持忽略玩家以便巡逻与搬运）。
+    if validObj(self.CapsuleComponent) then
+        local pawnChannel = H.config(self, 'HTPawnChannel') or ECollisionChannel.ECC_Pawn
+        local playerPawnChannel = H.config(self, 'HTPlayerPawnChannel') or ECollisionChannel.ECC_GameTraceChannel3
+        self.CapsuleComponent:SetCollisionResponseToChannel(pawnChannel, ECollisionResponse.ECR_Block)
+        self.CapsuleComponent:SetCollisionResponseToChannel(playerPawnChannel, ECollisionResponse.ECR_Block)
+    end
     for _, name in ipairs(ClassroomVisibilityComponents) do
         local comp = self[name]
         if validObj(comp) and comp.SetVisibility then
@@ -406,7 +413,10 @@ function TheHeadTeacher:ReceiveBeginPlay()
     TheHeadTeacher.SuperClass.ReceiveBeginPlay(self)
     -- Both ends: a client-side copy that still blocks players would push the carried
     -- player around and would let a player body-block the monster in local prediction.
-    H.ignorePlayers(self)
+    -- 一阶段 Boss 模式下需保持对玩家实体阻挡碰撞，仅在教室巡逻版中忽略玩家碰撞。
+    if self.BossPhase1Mode ~= true then
+        H.ignorePlayers(self)
+    end
     if self:HasAuthority() then
         -- This monster's head socket must remain current on the dedicated server.
         self.Mesh.MeshComponentUpdateFlag = 0
