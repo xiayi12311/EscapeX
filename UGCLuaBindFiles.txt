@@ -113,6 +113,7 @@ Script/Gameplay/PushPull/PushPullPresentation.lua
 Script/Gameplay/PushPull/PushPullService.lua
 Script/Gameplay/Revive/PaidRevive.lua
 Script/Gameplay/Revive/PaidReviveView.lua
+Script/Gameplay/Revive/ReviveInventoryKeeper.lua
 Script/Gameplay/Route/GroundRouteConfig.lua
 Script/Gameplay/Route/GroundRouteService.lua
 Script/Gameplay/Route/GroundRouteView.lua

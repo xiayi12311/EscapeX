@@ -30,7 +30,7 @@ function Widget:SetChoice(controller, id, phase, deadline, price, message)
     self.RevivePhase, self.Deadline, self.Submitted = phase, deadline, false
     -- 价格取自服务端快照，币种图标由蓝图布局独立维护。
     self:GetWidgetFromName('ActionText'):SetText('复活 '..price)
-    self:GetWidgetFromName('StatusText'):SetText(message ~= '' and message or '复活后将在死亡位置继续游戏')
+    self:GetWidgetFromName('StatusText'):SetText(message ~= '' and message or '复活后优先回到队友身边继续游戏')
     self:Refresh()
 end
 

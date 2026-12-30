@@ -3,6 +3,14 @@ local M = {}
 -- 默认编号仅用于新建商品；蓝图可覆盖编号、开关及等待时间。
 local Defaults = {ReviveProductId=9000000, ReviveItemId=1001, ReviveChoiceSeconds=30,
     ReviveTradeSeconds=90, ReviveSpawnSeconds=5}
+-- 复活到队友身边的采样半径与导航投影配置（厘米），避免卡墙或与队友胶囊体重叠。
+local TeammateRespawnConfig = {
+    Radii = {130, 180, 90},
+    Directions = 8,
+    CapsuleHalfHeightOffset = 92,
+    ProjectionExtent = {X = 120, Y = 120, Z = 260},
+    SnapTolerance = 150,
+}
 -- 单次费用固定，禁止配置或折扣改变实际售价。
 local Price = 10
 
@@ -104,7 +112,80 @@ local function onBought(gm, succeeded, key, itemId, count, uid, productId)
     consume(gm, state, session)
 end
 
--- 接收官方使用回执。只有这一条路径可以触发付费原地复活。
+-- 在线查找距离死亡位置最近的存活队友，并在其周围导航网格采样安全落脚点；无可用队友时返回 nil 走原地兜底。
+local function resolveTeammateRespawnLocation(gm, victimKey, deathLocation)
+    local bestPawn, bestKey, bestDistSq = nil, nil, nil
+    for _, pc in pairs(UGCGameSystem.GetAllPlayerController(false) or {}) do
+        if valid(pc) then
+            local k = UGCGameSystem.GetPlayerKeyByPlayerController(pc)
+            if type(k) == 'number' and k >= 0 and k ~= victimKey
+                and not UGCPlayerStateSystem.IsExit(k) and UGCPlayerStateSystem.IsAlive(k) then
+                local pawn = UGCGameSystem.GetPlayerPawnByPlayerController(pc)
+                if valid(pawn) and UGCGenericCharacterSystem.IsAlive(pawn) then
+                    local pos = pawn:K2_GetActorLocation()
+                    local distSq = 0
+                    if deathLocation and pos then
+                        local dx, dy, dz = pos.X - deathLocation.X, pos.Y - deathLocation.Y, pos.Z - deathLocation.Z
+                        distSq = dx * dx + dy * dy + dz * dz
+                    end
+                    if not bestPawn or distSq < bestDistSq or (distSq == bestDistSq and k < bestKey) then
+                        bestPawn, bestKey, bestDistSq = pawn, k, distSq
+                    end
+                end
+            end
+        end
+    end
+    if not valid(bestPawn) then return nil, nil end
+
+    local matePos = bestPawn:K2_GetActorLocation()
+    if not matePos then return nil, nil end
+    local ext = TeammateRespawnConfig.ProjectionExtent
+    local zOff = TeammateRespawnConfig.CapsuleHalfHeightOffset
+    local dirs = TeammateRespawnConfig.Directions
+    for _, radius in ipairs(TeammateRespawnConfig.Radii) do
+        for i = 0, dirs - 1 do
+            local angle = (i / dirs) * math.pi * 2
+            local candidate = {
+                X = matePos.X + math.cos(angle) * radius,
+                Y = matePos.Y + math.sin(angle) * radius,
+                Z = matePos.Z,
+            }
+            local okNav, projected = UGCNavigationSystem.ProjectPointToNavigation(gm, candidate, ext)
+            if okNav and projected then
+                return {X = projected.X, Y = projected.Y, Z = projected.Z + zOff}, bestKey
+            end
+        end
+    end
+    -- 周围采样均未命中导航网格时尝试直接投影队友当前位置，仍失败则回退原地复活。
+    local okSelf, projectedSelf = UGCNavigationSystem.ProjectPointToNavigation(gm, matePos, ext)
+    if okSelf and projectedSelf then
+        return {X = projectedSelf.X, Y = projectedSelf.Y, Z = projectedSelf.Z + zOff}, bestKey
+    end
+    return nil, nil
+end
+
+-- 为指定玩家计算并设置本次复活目标：优先存活队友身边，无存活队友时回落原地复活。
+function M.PrepareRespawnLocation(gm, key, deathLocation)
+    local targetLoc, mateKey = resolveTeammateRespawnLocation(gm, key, deathLocation)
+    local methodSpot = EUGCPlayerRespawnPointSelectionMethod and EUGCPlayerRespawnPointSelectionMethod.RespawnOnTheSpot or 0
+    local methodDesignated = EUGCPlayerRespawnPointSelectionMethod and EUGCPlayerRespawnPointSelectionMethod.DesignatedRespawnLocation or 1
+    local state = gm.PaidReviveState
+    if state then
+        state.PendingRespawnLocation = state.PendingRespawnLocation or {}
+        state.PendingRespawnLocation[key] = targetLoc
+    end
+    if targetLoc then
+        UGCPlayerPawnSystem.SetDefaultPlayerRespawnPointSelectionMethod(methodDesignated, targetLoc)
+        ugcprint(string.format('[PaidRevive] Reviving player=%d near teammate=%d at=(%.1f,%.1f,%.1f)',
+            key, mateKey, targetLoc.X, targetLoc.Y, targetLoc.Z))
+    else
+        UGCPlayerPawnSystem.SetDefaultPlayerRespawnPointSelectionMethod(methodSpot, {X=0,Y=0,Z=0})
+        ugcprint(string.format('[PaidRevive] No living teammate available; fallback on-the-spot player=%d', key))
+    end
+    return targetLoc, mateKey
+end
+
+-- 接收官方使用回执。优先复活至存活队友身边，无存活队友或落点无效时兜底原地复活。
 local function onUsed(gm, succeeded, key, itemId, count, uid)
     local state = gm.PaidReviveState
     if not state or itemId ~= state.ItemId then return end
@@ -116,8 +197,9 @@ local function onUsed(gm, succeeded, key, itemId, count, uid)
         return
     end
     if not succeeded or count ~= 1 then retry(gm, session, '凭证扣除未确认'); return end
+    M.PrepareRespawnLocation(gm, key, session.DeathLocation)
     arm(gm, session, 'Spawning', config(gm, 'ReviveSpawnSeconds'))
-    send(session, 'Spawning', '正在原地复活')
+    send(session, 'Spawning', '正在复活')
     UGCPlayerPawnSystem.RespawnPlayer(key, 0, false, 0.01)
 end
 
@@ -151,7 +233,9 @@ function M.Offer(gm, key, controller, pawn)
     end
     state.NextId = state.NextId + 1
     local duration = config(gm, 'ReviveChoiceSeconds')
+    local deathPos = pawn:K2_GetActorLocation()
     local session = {Id=state.NextId, Key=key, UID=uid, Controller=controller,
+        DeathLocation = deathPos and {X=deathPos.X, Y=deathPos.Y, Z=deathPos.Z} or nil,
         Deadline=UGCGameSystem.GetServerTimeSec() + duration}
     state.Sessions[key] = session
     arm(gm, session, 'Choice', duration)
@@ -195,9 +279,32 @@ function M.IsPending(gm, key)
     return gm.PaidReviveState ~= nil and gm.PaidReviveState.Sessions[key] ~= nil
 end
 
--- 读取原生复活确认，返回是否为已消耗凭证的复活。
-function M.OnRespawn(gm, key)
+-- 读取原生复活确认，返回是否为已消耗凭证的复活；若规划了队友身边落点则校准确保落位精准。
+function M.OnRespawn(gm, key, respawnedController)
     local state = gm.PaidReviveState
+    local targetLoc = state and state.PendingRespawnLocation and state.PendingRespawnLocation[key]
+    if state and state.PendingRespawnLocation then
+        state.PendingRespawnLocation[key] = nil
+    end
+    -- 复活完成后立刻把全局默认复活方式恢复为原地复活，避免旧的指定坐标残留影响其他路径。
+    local methodSpot = EUGCPlayerRespawnPointSelectionMethod and EUGCPlayerRespawnPointSelectionMethod.RespawnOnTheSpot or 0
+    UGCPlayerPawnSystem.SetDefaultPlayerRespawnPointSelectionMethod(methodSpot, {X=0,Y=0,Z=0})
+    if targetLoc then
+        local function snapToTeammate()
+            local pc = valid(respawnedController) and respawnedController or UGCGameSystem.GetPlayerControllerByPlayerKey(key)
+            local pawn = valid(pc) and UGCGameSystem.GetPlayerPawnByPlayerController(pc) or UGCGameSystem.GetPlayerPawnByPlayerKey(key)
+            if not valid(pawn) then return false end
+            local pos = pawn:K2_GetActorLocation()
+            local tol = TeammateRespawnConfig.SnapTolerance
+            if not pos or ((pos.X - targetLoc.X)^2 + (pos.Y - targetLoc.Y)^2 + (pos.Z - targetLoc.Z)^2) > tol^2 then
+                pcall(function() pawn:K2_SetActorLocation(targetLoc, false, {}, true) end)
+            end
+            return true
+        end
+        if not snapToTeammate() then
+            UGCTimerUtility.CreateLuaTimer(0.15, snapToTeammate, false, 'EscapeX.PaidRevive.Snap.' .. tostring(key))
+        end
+    end
     local session = state and state.Sessions[key]
     if not session then return false end
     local paid = session.Phase == 'Spawning'

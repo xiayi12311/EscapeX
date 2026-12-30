@@ -4,6 +4,7 @@ local UGCGameMode = {}
 local WeaponDamage = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.SchoolWeaponDamage')
 local TestRevive = UGCGameSystem.UGCRequire("Script.Common.TestAutoRevive")
 local PaidRevive = UGCGameSystem.UGCRequire("Script.Gameplay.Revive.PaidRevive")
+local ReviveInventory = UGCGameSystem.UGCRequire("Script.Gameplay.Revive.ReviveInventoryKeeper")
 local DeskSearch = UGCGameSystem.UGCRequire("Script.Gameplay.Desk.DeskSearchService")
 local PushPull = UGCGameSystem.UGCRequire("Script.Gameplay.PushPull.PushPullService")
 local Capture = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CaptureService")
@@ -47,6 +48,7 @@ function UGCGameMode:ReceiveBeginPlay()
         ugcprint("[HeadTeacher] Initial dynamic navigation build requested")
     end
     PaidRevive.Setup(self)
+    ReviveInventory.Setup(self)
     DeskSearch.Setup(self)
     Capture.Setup(self)
     PushPull.Setup(self)
@@ -58,6 +60,7 @@ end
 
 function UGCGameMode:ReceiveEndPlay(Reason)
     GroundRoute.Shutdown(self)
+    ReviveInventory.Shutdown(self)
     PaidRevive.Shutdown(self)
     self:ShutdownZombieDefense()
     Class2Gym.Shutdown(self)
@@ -72,6 +75,7 @@ end
 function UGCGameMode:UGC_PlayerLoginEvent(PlayerController)
     if self:HasAuthority() then
         FirstPerson.Schedule(PlayerController)
+        ReviveInventory.DisableDeadBoxForController(PlayerController)
         local key = UGCGameSystem.GetPlayerKeyByPlayerController(PlayerController)
         if type(key) == 'number' and key >= 0 then
             UGCGameSystem.UGCRequire('Script.utils.HospitalShopService')
@@ -96,6 +100,7 @@ function UGCGameMode:UGC_PlayerExitEvent(PlayerController)
         .ReleasePlayer(self, key)
     UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnExit(self, key)
     PaidRevive.OnExit(self, key)
+    ReviveInventory.ClearPlayer(self, key)
 end
 
 function UGCGameMode:GetOpenedCount()
@@ -136,10 +141,11 @@ function UGCGameMode:OnPaidReviveAbandoned(PlayerKey)
     UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').ResolveElimination(self)
 end
 
--- 先登记复活选择，再交由守点名册判负，避免单人死亡抢先结束遭遇。
+-- 先关闭死亡盒并快照玩家物品、登记复活选择，再交由守点名册判负，避免单人死亡抢先结束遭遇。
 function UGCGameMode:UGC_PlayerKilledEvent(Killer, VictimPlayer, VictimPawn, DamageType)
     if not self:HasAuthority() then return end
     local victimKey = TestRevive.playerKey(VictimPlayer, VictimPawn)
+    ReviveInventory.CaptureOnDeath(self, victimKey, VictimPlayer, VictimPawn)
     local offered = PaidRevive.Offer(self, victimKey, VictimPlayer, VictimPawn)
     UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnKilled(self, victimKey)
     UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseBoardInteraction').ReleasePlayer(self, victimKey)
@@ -154,7 +160,8 @@ function UGCGameMode:UGC_PlayerRespawnEvent(RespawnedController)
     if self:HasAuthority() then
         Class2Gym.SetEliminated(self,key,false)
         local Team=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTeamPolicy')
-        Team.OnRespawn(self,key,PaidRevive.OnRespawn(self,key))
+        Team.OnRespawn(self,key,PaidRevive.OnRespawn(self,key,RespawnedController))
+        ReviveInventory.RestoreOnRespawn(self, key, RespawnedController)
     end
     if self:HasAuthority() then
         FirstPerson.Schedule(RespawnedController)

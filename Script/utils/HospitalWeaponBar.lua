@@ -12,17 +12,29 @@ function Weapons.Key(DefineID)
     if not DefineID or not DefineID.InstanceID or DefineID.InstanceID == 0 then return nil end
     return tostring(DefineID.Type)..":"..tostring(DefineID.TypeSpecificID)..":"..tostring(DefineID.InstanceID)
 end
-local function ReadMagazine(Pawn, SlotName, EquippedKey)
-    if not EquippedKey then return end
+-- 返回匹配实例的原生武器及引擎槽位。枪械槽存在但实例尚未就绪时，只返回引擎槽位。
+function Weapons.GetEquippedGun(Pawn, SlotName, EquippedKey)
+    if not Valid(Pawn) then return end
     for _,Slot in ipairs(Slots) do
         if Slot.Name == tostring(SlotName) then
-            local Weapon = UGCWeaponManagerSystem.GetWeaponBySlot(Pawn,ESurviveWeaponPropSlot[Slot.Enum])
-            if not Valid(Weapon) or Weapons.Key(Weapon:GetItemDefineID()) ~= EquippedKey then return end
-            local Count = Weapon.CurBulletNumInClip
-            if type(Count) ~= "number" or Count ~= Count or Count < 0 or Count == math.huge then return end
-            return math.floor(Count)
+            local EngineSlot = ESurviveWeaponPropSlot[Slot.Enum]
+            if not EquippedKey then return nil, EngineSlot end
+            local Weapon = UGCWeaponManagerSystem.GetWeaponBySlot(Pawn, EngineSlot)
+            if not Valid(Weapon) or Weapons.Key(Weapon:GetItemDefineID()) ~= EquippedKey then
+                return nil, EngineSlot
+            end
+            return Weapon, EngineSlot
         end
     end
+end
+
+-- 读取槽位内指定武器的实弹数，供更换武器时记录。
+local function ReadMagazine(Pawn, SlotName, EquippedKey)
+    local Weapon = Weapons.GetEquippedGun(Pawn, SlotName, EquippedKey)
+    if not Weapon then return end
+    local Count = Weapon.CurBulletNumInClip
+    if type(Count) ~= "number" or Count ~= Count or Count < 0 or Count == math.huge then return end
+    return math.floor(Count)
 end
 local function RestoreMagazine(Pawn, Weapon, Key)
     local Counts = Pawn.HospitalMagazineCounts
