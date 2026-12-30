@@ -1,4 +1,6 @@
--- 许可沿用 EscapeX 项目。管理本地开场说明的显示、计时及输入锁。
+-- 许可沿用 EscapeX 项目。管理本地开场说明的显示、计时及输入锁，并在播图期间预加载开场过场与语音。
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local StartSequence = UGCGameSystem.UGCRequire('Script.Gameplay.StartSequence')
 local Guide = {}
 
 local WidgetPath = 'Asset/UI/Opening/WBP_OpeningGuide.WBP_OpeningGuide_C'
@@ -69,6 +71,9 @@ end
 function Guide.Play(controller, onFinished)
     if controller ~= UGCGameSystem.GetLocalPlayerController() or controller.OpeningGuidePlayed then return end
     controller.OpeningGuidePlayed = true
+    -- 利用开场说明图约 4.5s 的展示窗口异步预加载 LS_Start 与 VO001~VO004，消除开场过场期间的同步加载卡顿。
+    StartSequence.PreloadLocal(controller)
+    VoiceOver.PreloadLocal(controller, {'VO001', 'VO002', 'VO003', 'VO004'})
     local run = {}
     controller.OpeningGuide = run
     UGCWidgetUtility.CreateWidgetAsync(UGCGameSystem.GetUGCResourcesFullPath(WidgetPath), function(widget)

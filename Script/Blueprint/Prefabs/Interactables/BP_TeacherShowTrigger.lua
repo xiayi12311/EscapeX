@@ -6,6 +6,7 @@
 ---@field ShowCameraEntryRotation FRotator
 --Edit Below--
 local Base = require('Script.Blueprint.Prefabs.Interactables.BP_CutsceneTriggerBase')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local TeacherShowTrigger = Base.NewClass()
 
 local function valid(o)
@@ -131,8 +132,15 @@ function TeacherShowTrigger:BeginCutscenePlayback(startPlayback)
         self.ShowCameraEntryLocation, self.ShowCameraEntryRotation, false, {}, true)
     -- VTBlend_Cubic = 1; lock the outgoing POV while approaching the first frame.
     pc:SetViewTargetWithBlend(camera, duration, 1, 2.0, true)
-    if duration == 0 then
+    -- 序列实际起播时按 LS_TeacherShow 音轨时间表同步推送 VO008/VO009 纯字幕（不重复播音）。
+    local function startWithSubtitles()
         startPlayback()
+        if valid(pc) then
+            VoiceOver.PlaySequenceSubtitlesLocal(pc, self.CutsceneSequencePath, 0)
+        end
+    end
+    if duration == 0 then
+        startWithSubtitles()
         return
     end
     local generation = self.CutscenePrepareGeneration
@@ -141,7 +149,7 @@ function TeacherShowTrigger:BeginCutscenePlayback(startPlayback)
         self.ShowCameraBlendTimer = nil
         self.ShowCameraBlendDelegate = nil
         ugcprint('[TeacherShowTrigger] entry blend complete; starting sequence')
-        startPlayback()
+        startWithSubtitles()
     end, duration, false)
     ugcprint('[TeacherShowTrigger] blending player camera for '..tostring(duration)..' seconds')
 end
@@ -155,6 +163,9 @@ function TeacherShowTrigger:OnCutsceneReleased()
     local pc, original = self.ShowCameraController, self.ShowOriginalViewTarget
     self.ShowCameraController = nil
     self.ShowOriginalViewTarget = nil
+    if valid(pc) then
+        VoiceOver.ClearSequenceSubtitlesLocal(pc)
+    end
     -- Sequence restores its pre-Play target (the cinematic camera); restore gameplay after it.
     if valid(pc) and valid(original) then
         pc:SetViewTargetWithBlend(original, 0, 1, 2.0, false)

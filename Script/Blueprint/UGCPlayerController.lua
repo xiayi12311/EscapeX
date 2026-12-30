@@ -344,14 +344,14 @@ function PlayerController:ServerRPC_StartSequenceFreeze()
     if not self:HasAuthority() then return end
     if self.StartSequenceFreezePlayers == false then return end
     local gm = UGCGameSystem.GetGameMode()
-    StartSequence.ServerFreezeAll(gm)
+    StartSequence.ServerFreezePlayer(gm, self)
 end
 
 function PlayerController:ServerRPC_StartSequenceRestore()
     if not self:HasAuthority() then return end
     if self.StartSequenceFreezePlayers == false then return end
     local gm = UGCGameSystem.GetGameMode()
-    StartSequence.ServerRestoreAll(gm)
+    StartSequence.ServerRestorePlayer(gm, self)
 end
 
 local function validSequence(sequence)

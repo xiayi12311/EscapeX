@@ -4,7 +4,8 @@ local HUD = {}
 local Config = {
     MainWidget = 'Asset/UI/GlobalHUD/WBP_GlobalGameHUD.WBP_GlobalGameHUD_C',
     ItemWidget = 'Asset/UI/GlobalHUD/WBP_ItemNotice.WBP_ItemNotice_C',
-    Layer = 15,
+    -- 高于道具栏(16)与交互提示(20)，低于全屏模态面板(10000+)，确保过场和常规态字幕不被底部栏遮挡。
+    Layer = 50,
     TickSeconds = 0.025,
     FadeSeconds = 0.2,
     ImportantSeconds = 2,

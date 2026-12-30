@@ -1,6 +1,7 @@
 -- 本文件遵循 EscapeX 项目的授权约定。
 -- 为阶段过场建立共享时间轴，并管理各本地玩家控制器上的临时播放器。
 local Clock = UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
+local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local StageSequence = {}
 
 -- 给复制和本地加载预留时间，使客户端尽量从序列开头同时开始。
@@ -34,18 +35,19 @@ function StageSequence.BuildTimeline(context, sequence, now)
     return {Path=path,StartsAt=startsAt,EndsAt=startsAt+duration}, StartLeadSeconds+duration
 end
 
--- 释放指定阶段的本地计时器、输入限制和播放器。先移除引用以允许回调安全结束。
+-- 释放指定阶段的本地计时器、输入限制、字幕定时器与播放器。先移除引用以允许回调安全结束。
 function StageSequence.ClearLocal(pc, scope)
     local field = scope..'Playback'
     local view = pc[field]
     if not view then return end
     pc[field] = nil
+    VoiceOver.ClearSequenceSubtitlesLocal(pc)
     if view.Timer then UGCTimerUtility.RemoveLuaTimer(view.Timer) end
     if valid(view.Player) and view.Player:IsPlaying() then view.Player:Stop() end
     if valid(view.Actor) then view.Actor:K2_DestroyActor() end
 end
 
--- 到达共享时间才播放。复制稍迟时，用序列起始刻度加已过时间定位画面。
+-- 到达共享时间才播放。复制稍迟时，用序列起始刻度加已过时间定位画面，并按同一偏移同步过场字幕。
 local function playLocal(pc, scope, view)
     view.Timer = nil
     if not valid(pc) or pc[scope..'Playback']~=view then return end
@@ -60,6 +62,7 @@ local function playLocal(pc, scope, view)
         if owner[scope..'Playback']==view then StageSequence.ClearLocal(owner,scope) end
     end,pc)
     view.Player:Play()
+    VoiceOver.PlaySequenceSubtitlesLocal(pc, view.Path, elapsed)
 end
 
 -- 按服务端快照同步本地播放器，nil 表示离开过场。已播过或已到截止时间的快照直接跳过。
@@ -86,7 +89,7 @@ function StageSequence.RefreshLocal(pc, scope, timeline)
         ugcprint('['..scope..'] ERROR: cannot create client sequence player')
         return
     end
-    local view = {Player=player,Actor=actor,StartsAt=timeline.StartsAt,EndsAt=timeline.EndsAt}
+    local view = {Player=player,Actor=actor,Path=timeline.Path,StartsAt=timeline.StartsAt,EndsAt=timeline.EndsAt}
     pc[scope..'Playback'] = view
     local delay = timeline.StartsAt-now
     if delay>0 then

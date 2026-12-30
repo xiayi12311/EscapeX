@@ -17,11 +17,31 @@ Config.Defaults = {
     DefaultStopPrevious = true,
 }
 
--- 开场 LS_Start 播放期间三条广播的调度参数，单位为秒。
+-- 开场 LS_Start（裁剪至 10.123s 镜头结束）播放期间三条广播的调度参数，单位为秒。
+-- 三条语音依次衔接到尾段，镜头切回瞬间立即恢复操作与引导线，VO004 排队接在 VO003 之后。
 Config.OpeningSequence = {
-    BellDelaySeconds = 1.5,   -- LS_Start 开播后到第一声铃声/广播的延迟
-    RepeatGapSeconds = 0.5,   -- VO001 结束到 VO002 开始的间隔
-    GlitchGapSeconds = 0.8,   -- VO002 结束到 VO003 开始的间隔
+    BellDelaySeconds = 0.5,   -- LS_Start 开播后到第一声广播 VO001 的延迟
+    RepeatGapSeconds = 0.3,   -- VO001 结束到 VO002 开始的间隔
+    GlitchGapSeconds = 0.3,   -- VO002 结束到 VO003 开始的间隔
+}
+
+-- 自带音轨的过场动画（LevelSequence）对应的纯字幕时间表。
+-- 键为 LevelSequence 资产短名，Delay 严格对齐 UE 音轨实测起始秒数，只推字幕不重复播音。
+Config.SequenceSubtitles = {
+    LS_TeacherShow = {
+        {Id = 'VO008', Delay = 1.00, Duration = 3.20},
+        {Id = 'VO009', Delay = 5.00, Duration = 2.40},
+    },
+    LS_Class2GYM = {
+        {Id = 'VO024', Delay = 0.00, Duration = 3.00},
+    },
+    LS_GirlBookChase = {
+        {Id = 'VO030', Delay = 0.00, Duration = 3.80},
+    },
+    LS_GirlFarewell = {
+        {Id = 'VO032', Delay = 0.00, Duration = 6.90},
+        {Id = 'VO033', Delay = 6.90, Duration = 2.60},
+    },
 }
 
 -- 课桌随机内容物行名到专属配音的映射，由 UGCPlayerController:ClientDeskContentFound 消费。

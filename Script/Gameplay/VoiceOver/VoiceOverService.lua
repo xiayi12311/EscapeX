@@ -12,6 +12,8 @@ local nextServerSerial = 0
 
 -- 按本地 PlayerController 弱引用保存客户端播放状态，控制器销毁后自动回收。
 local localSessions = setmetatable({}, {__mode = 'k'})
+-- 缓存已预加载的 AkAudioEvent 对象，避免开场等节点同步 LoadObject 冲刷异步加载造成卡顿。
+local preloadedEvents = {}
 
 -- 判断 UE 对象引用当前是否仍然有效。
 local function valid(object)
@@ -77,6 +79,7 @@ local function sessionFor(pc)
             queue = {},
             queueTimer = nil,
             sequenceTimers = {},
+            subtitleTimers = {},
         }
         localSessions[pc] = session
     end
@@ -108,6 +111,14 @@ local function clearSequenceTimers(session)
     session.sequenceTimers = {}
 end
 
+-- 取消由 PlaySequenceSubtitlesLocal 调度的所有待触发纯字幕定时器。
+local function clearSubtitleTimers(session)
+    for _, timer in ipairs(session.subtitleTimers or {}) do
+        UGCTimerUtility.RemoveLuaTimer(timer)
+    end
+    session.subtitleTimers = {}
+end
+
 -- 按配置拼装底部字幕文案，含说话人前缀。
 local function formatSubtitle(entry)
     local text = entry.Subtitle
@@ -135,7 +146,7 @@ local function resolveListenerTransform(pc)
     return nil, nil
 end
 
--- 加载并校验 AkAudioEvent 资源，避免将错误资产或空路径传给 Wwise。
+-- 加载并校验 AkAudioEvent 资源，优先命中预加载缓存以消除运行时同步加载卡顿。
 local function loadAudioEvent(entry)
     local path = entry.EventPath
     if type(path) ~= 'string' or path == '' then
@@ -145,12 +156,14 @@ local function loadAudioEvent(entry)
     if path:sub(1, 1) ~= '/' then
         path = UGCGameSystem.GetUGCResourcesFullPath(path)
     end
-    local event = UGCObjectUtility.LoadObject(path)
+    local cached = preloadedEvents[path]
+    local event = valid(cached) and cached or UGCObjectUtility.LoadObject(path)
     local audioClass = UE.LoadClass('/Script/AkAudio.AkAudioEvent')
     if not valid(event) or not valid(audioClass) or not UE.IsA(event, audioClass) then
         log('ERROR: invalid AkAudioEvent for ' .. tostring(entry.Id) .. ' (' .. tostring(path) .. ')')
         return nil
     end
+    preloadedEvents[path] = event
     return event
 end
 
@@ -292,6 +305,98 @@ function VoiceOver.PlaySequenceLocal(pc, steps)
     return true
 end
 
+-- 异步预加载一批 VO 的 Wwise 事件资产，在开场说明图期间提前暖机，避免过场首播阻塞主线程。
+function VoiceOver.PreloadLocal(pc, voIds)
+    if not valid(pc) or KismetSystemLibrary.IsDedicatedServer(pc) or type(voIds) ~= 'table' then return end
+    for _, voId in ipairs(voIds) do
+        local entry = VoiceOver.ResolveEntry(voId)
+        local path = entry and entry.EventPath
+        if type(path) == 'string' and path ~= '' then
+            if path:sub(1, 1) ~= '/' then
+                path = UGCGameSystem.GetUGCResourcesFullPath(path)
+            end
+            if not valid(preloadedEvents[path]) then
+                -- AsyncLoadObject 接受字符串资产路径；AsyncLoadObjectBySoftPath 仅接受 FSoftObjectPath 结构体。
+                UGCObjectUtility.AsyncLoadObject(path, function(loaded)
+                    if valid(loaded) then preloadedEvents[path] = loaded end
+                end, nil)
+            end
+        end
+    end
+end
+
+-- 仅在本地客户端推送指定 VO 的底部字幕而不播音，供自带 Wwise 音轨的 LevelSequence 同步字幕使用。
+function VoiceOver.ShowSubtitleLocal(pc, voId, durationOverride)
+    if not valid(pc) or KismetSystemLibrary.IsDedicatedServer(pc) then return false end
+    if pc ~= UGCGameSystem.GetLocalPlayerController() then return false end
+    local entry = VoiceOver.ResolveEntry(voId)
+    if not entry or entry.ShowSubtitle == false then return false end
+    local subtitle = formatSubtitle(entry)
+    if not subtitle then return false end
+    local baseDuration = tonumber(durationOverride) or tonumber(entry.Duration) or tonumber(entry.AudioDuration)
+        or Config.Defaults.MinSubtitleSeconds or 2.2
+    local subtitleDuration = math.max(Config.Defaults.MinSubtitleSeconds or 2.2, baseDuration)
+    GlobalHUD.Text(pc, subtitle, subtitleDuration, true)
+    return true
+end
+
+-- 从完整资产路径或短名中提取 LevelSequence 短名（如 'LS_GirlFarewell'），便于查表。
+local function resolveSequenceKey(sequencePathOrName)
+    if type(sequencePathOrName) ~= 'string' or sequencePathOrName == '' then return nil end
+    local dotTail = sequencePathOrName:match('%.([^./]+)$')
+    if dotTail then return dotTail end
+    return sequencePathOrName:match('([^/]+)$') or sequencePathOrName
+end
+
+-- 按配置表为自带音轨的 LevelSequence 调度纯字幕，支持传入当前已播放偏移秒数以适配迟同步客户端。
+function VoiceOver.PlaySequenceSubtitlesLocal(pc, sequencePathOrName, elapsedSeconds)
+    if not valid(pc) or KismetSystemLibrary.IsDedicatedServer(pc) then return false end
+    local session = sessionFor(pc)
+    if not session then return false end
+    clearSubtitleTimers(session)
+    local key = resolveSequenceKey(sequencePathOrName)
+    local steps = key and Config.SequenceSubtitles and Config.SequenceSubtitles[key]
+    if type(steps) ~= 'table' or #steps == 0 then return false end
+
+    local elapsed = math.max(0, tonumber(elapsedSeconds) or 0)
+    for _, step in ipairs(steps) do
+        local startAt = tonumber(step.Delay) or 0
+        local cueDuration = tonumber(step.Duration)
+        local entry = VoiceOver.ResolveEntry(step.Id)
+        local fallbackDur = entry and (tonumber(entry.Duration) or tonumber(entry.AudioDuration)) or 2.5
+        local effectiveDur = cueDuration or fallbackDur
+        local remainingDelay = startAt - elapsed
+        if remainingDelay <= 0 then
+            -- 迟同步时若当前台词仍在有效显示窗口内，则立即按剩余时长补显字幕。
+            local remainingDisplay = effectiveDur - math.max(0, -remainingDelay)
+            if remainingDisplay > 0.2 then
+                VoiceOver.ShowSubtitleLocal(pc, step.Id, remainingDisplay)
+            end
+        else
+            local timer
+            timer = UGCTimerUtility.CreateLuaTimer(remainingDelay, function()
+                if not valid(pc) or localSessions[pc] ~= session then return end
+                for idx, handle in ipairs(session.subtitleTimers) do
+                    if handle == timer then
+                        table.remove(session.subtitleTimers, idx)
+                        break
+                    end
+                end
+                VoiceOver.ShowSubtitleLocal(pc, step.Id, cueDuration)
+            end, false, 'EscapeX.VoiceOver.SubSeq')
+            session.subtitleTimers[#session.subtitleTimers + 1] = timer
+        end
+    end
+    return true
+end
+
+-- 取消当前尚未触发的过场纯字幕定时器；已显示到屏幕上的当前字幕按原时长自然淡出。
+function VoiceOver.ClearSequenceSubtitlesLocal(pc)
+    local session = pc and localSessions[pc]
+    if not session then return end
+    clearSubtitleTimers(session)
+end
+
 -- 停止当前本地语音并清理所有待执行的排队与序列定时器。
 -- 仅在本地控制器退出或显式中止过场序列时调用。
 function VoiceOver.StopLocal(pc)
@@ -301,6 +406,7 @@ function VoiceOver.StopLocal(pc)
     session.queue = {}
     clearQueueTimer(session)
     clearSequenceTimers(session)
+    clearSubtitleTimers(session)
 end
 
 -- 向单个服务端玩家控制器派发一次 VO RPC。
