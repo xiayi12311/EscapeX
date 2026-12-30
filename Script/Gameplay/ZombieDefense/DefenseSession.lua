@@ -180,6 +180,14 @@ function Session:ResolveFrame(now, deaths, teamFailed, deferVictory)
     return accepted
 end
 
+-- 在最后一波已开放出口且全员提前进入操场时，直接将守点状态收束为成功，不再等待清完残留小怪。
+function Session:CompleteEarly(now)
+    self:_time(now)
+    if self.State ~= 'Fighting' then return false end
+    self.State, self.EndedAt = 'Succeeded', now
+    return true
+end
+
 -- 判断服务端充能时间是否已经走满，不依赖波次是否已经开始或刷出怪物。
 function Session:IsChargeComplete()
     return self.State ~= 'Failed' and self.CombatStartedAt ~= nil

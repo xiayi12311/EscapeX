@@ -15,10 +15,25 @@ local Config = {
     FadeInterpSpeed = 4,
     MaterialSlot = 0,
     OpacityParameter = 'Alpha_Intensity',
+    -- 与引擎 IgnoreBullet 预设保持一致，确保枪械命中射线、子弹与投射物均可穿透空气墙。
+    BulletIgnoreChannels = {
+        ECollisionChannel.ECC_GameTraceChannel6,  -- Bullet
+        ECollisionChannel.ECC_GameTraceChannel7,  -- PlayerApplyDamage
+        ECollisionChannel.ECC_GameTraceChannel8,  -- BotApplyDamage
+        ECollisionChannel.ECC_GameTraceChannel17, -- Projectile
+    },
 }
 
 local function valid(o)
     return o ~= nil and KismetSystemLibrary.IsValid(o)
+end
+
+-- 显式令空气墙碰撞体忽略全部子弹与伤害检测通道，只保留对角色与怪物的阻挡。
+local function ignoreBulletChannels(collision)
+    if not valid(collision) then return end
+    for _, channel in ipairs(Config.BulletIgnoreChannels) do
+        collision:SetCollisionResponseToChannel(channel, ECollisionResponse.ECR_Ignore)
+    end
 end
 
 local function setOpacity(wall, opacity)
@@ -103,6 +118,7 @@ end
 
 function AirWall:ReceiveBeginPlay()
     AirWall.SuperClass.ReceiveBeginPlay(self)
+    ignoreBulletChannels(self.AirWallCollision)
     if self:ActorHasTag(DefenseCatalog.DefenseGate.Tag) then
         local state = UGCGameSystem.GetGameState()
         self:ApplyDefenseGateState(valid(state) and state.DefenseGateClosed)

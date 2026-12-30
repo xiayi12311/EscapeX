@@ -28,6 +28,10 @@ local function publish(point, snapshot, reason, now)
     if reason then
         local Interaction = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseStartInteraction')
         text = '波次错误: '..Interaction.ErrorText(reason)
+    elseif (snapshot.State == 'Fighting' or snapshot.State == 'Succeeded') and bossState == 'WaitingPlayground' then
+        text = (total and total > 0)
+            and string.format('等待全员进入操场 (%d/%d)', inside or 0, total)
+            or '等待全员进入操场'
     elseif snapshot.State == 'Preparing' then
         text = '准备 '..math.max(0,math.ceil(snapshot.ReadyAt-now))..'秒'
     elseif snapshot.State == 'Fighting' then
@@ -37,11 +41,11 @@ local function publish(point, snapshot, reason, now)
             text = '剩余 '..snapshot.RemainingEnemies..' 只'
         end
     elseif snapshot.State == 'Succeeded' then
-        if bossState == 'WaitingPlayground' then
-            text = (total and total > 0)
-                and string.format('等待全员进入操场 (%d/%d)', inside or 0, total)
-                or '等待全员进入操场'
-        elseif bossState == 'Active' then
+        if bossState == 'Phase1Active' then
+            text = '班主任已出现'
+        elseif bossState == 'Transitioning' then
+            text = '班主任正在异变…'
+        elseif bossState == 'Phase2Active' or bossState == 'Active' then
             text = '变异班主任已出现'
         else
             text = '全部波次完成'
@@ -51,9 +55,12 @@ local function publish(point, snapshot, reason, now)
     point.DefenseStatusText=text
     local phase=reason and 'Error' or snapshot.State
     local event=nil
-    if phase=='Succeeded' then
-        if bossState=='WaitingPlayground' then event='PlaygroundGather'
-        elseif bossState=='Active' then event='BossAppeared'
+    if (phase=='Fighting' or phase=='Succeeded') and bossState=='WaitingPlayground' then
+        event='PlaygroundGather'
+    elseif phase=='Succeeded' then
+        if bossState=='Phase1Active' then event='BossPhase1Appeared'
+        elseif bossState=='Transitioning' then event='BossTransitioning'
+        elseif bossState=='Phase2Active' or bossState=='Active' then event='BossAppeared'
         elseif bossState~='Cancelled' then event='Completed' end
     elseif phase=='Failed' then
         event='Failed'
@@ -165,9 +172,9 @@ function M.Start(gm, point, instanceId, count)
                 and not snapshot.AdapterError
         end
         if snapshot and not err then err = snapshot.Error or snapshot.AdapterError end
-        if not err and snapshot and snapshot.State == 'Succeeded' and snapshot.BossState == 'WaitingPlayground' then
-            run.WaitingPlayground = true
-            -- 首帧同步采集一次当前人数，让顶部「前往操场 (0/N)」立即可见。
+        if not err and snapshot and snapshot.BossState == 'WaitingPlayground' then
+            if snapshot.State == 'Succeeded' then run.WaitingPlayground = true end
+            -- 最后一波充能满或清场后均立即检测全员操场集结，让顶部「前往操场 (x/N)」与进门刷 Boss 不被小怪阻塞。
             local entries = collectLivingPlaygroundEntries(gm, encounter)
             snapshot, err = gm.ZombieDefenseService:StepPlaygroundBoss(encounter, entries, waitForRevive)
             if snapshot and not err then err = snapshot.Error or snapshot.AdapterError end

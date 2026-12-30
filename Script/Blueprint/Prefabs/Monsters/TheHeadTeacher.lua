@@ -56,7 +56,116 @@
 ---@field SpeechTraceChannel int32
 --Edit Below--
 local Footsteps = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTFootsteps')
+local Phase1Combat = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossPhase1Combat')
+local BossConfig = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossDualPhaseConfig')
 local TheHeadTeacher = {}
+
+-- 教室巡逻版班主任携带的非战斗组件，一阶段 Boss 模式下需按组件类型分别隐藏与停用碰撞。
+local ClassroomVisibilityComponents = {
+    'RedLightMesh',
+    'SpotLight',
+    'HTProximityArea',
+    'Widget',
+    'SpeechBubble',
+    'EnemyArrow',
+}
+-- 仅对 UPrimitiveComponent 派生组件关闭碰撞，避免对 SpotLightComponent 等无碰撞组件读取 SetCollisionEnabled 产生报错。
+local ClassroomCollisionComponents = {
+    'RedLightMesh',
+    'HTProximityArea',
+    'Widget',
+    'SpeechBubble',
+}
+
+-- 判断引擎对象引用当前是否有效。
+local function validObj(object)
+    return object ~= nil and KismetSystemLibrary.IsValid(object)
+end
+
+-- 在非专用服务器端停止当前正在播放的一阶段动态蒙太奇，避免死亡动画被默认槽位覆盖。
+local function stopPhase1DynamicMontage(self)
+    if KismetSystemLibrary.IsDedicatedServer(self) then return end
+    local active = self.Phase1ActiveMontage
+    self.Phase1ActiveMontage = nil
+    if not validObj(self.Mesh) then return end
+    local animInst = self.Mesh:GetAnimInstance()
+    if validObj(animInst) and validObj(active) then
+        animInst:Montage_Stop(0.1, active)
+    end
+end
+
+-- 在非专用服务器端生成粒子特效；传入正数 lifetimeSeconds 时定时停止并销毁，防止烟雾长久滞留。
+local function spawnLocalPhase1Effect(self, effectPath, location, scale, lifetimeSeconds)
+    if KismetSystemLibrary.IsDedicatedServer(self) then return end
+    if type(effectPath) ~= 'string' or effectPath == '' then return end
+    local fxPath = effectPath
+    if fxPath:sub(1, 1) ~= '/' then
+        fxPath = UGCGameSystem.GetUGCResourcesFullPath(fxPath)
+    end
+    local emitter = UGCObjectUtility.LoadObject(fxPath)
+    if not validObj(emitter) then
+        ugcprint('[BossPhase1] ERROR: effect not found: ' .. tostring(fxPath))
+        return
+    end
+    local s = tonumber(scale) or 1.0
+    local loc = location or self:K2_GetActorLocation()
+    local comp = GameplayStatics.SpawnEmitterAtLocation(
+        self, emitter, loc, self:K2_GetActorRotation(), {X = s, Y = s, Z = s}, true
+    )
+    if validObj(comp) and type(lifetimeSeconds) == 'number' and lifetimeSeconds > 0 then
+        UGCTimerUtility.CreateLuaTimer(lifetimeSeconds, function()
+            if validObj(comp) then
+                comp:Deactivate()
+                comp:K2_DestroyComponent(comp)
+            end
+        end, false, 'EscapeX.BossPhaseTransitionVFX')
+    end
+end
+
+-- 在非专用服务器端按路径加载并播放一阶段技能动画（AnimSequence 通过动态蒙太奇播到 DefaultSlot）与可选特效。
+local function playLocalPhase1Action(self, animPath, playRate, effectPath, hasEffectLoc, ex, ey, ez)
+    if KismetSystemLibrary.IsDedicatedServer(self) then return end
+    if type(animPath) == 'string' and animPath ~= '' then
+        local path = animPath
+        if path:sub(1, 1) ~= '/' then
+            path = UGCGameSystem.GetUGCResourcesFullPath(path)
+        end
+        local animObj = UGCObjectUtility.LoadObject(path)
+        if not validObj(animObj) then
+            ugcprint('[BossPhase1] ERROR: anim not found: ' .. tostring(path))
+        else
+            local rate = tonumber(playRate) or 1.0
+            local montageClass = UE.LoadClass('/Script/Engine.AnimMontage')
+            local objClass = GameplayStatics.GetObjectClass(animObj)
+            if montageClass and objClass and KismetMathLibrary.ClassIsChildOf(objClass, montageClass) then
+                UGCGenericCharacterSystem.PlayAnimMontage(self, animObj, rate)
+                self.Phase1ActiveMontage = animObj
+            else
+                -- ABP_UGC_MobMainAnimInstance 主动画图仅监听 DefaultSlot；用动态蒙太奇直接播到该槽位。
+                local animInst = validObj(self.Mesh) and self.Mesh:GetAnimInstance() or nil
+                if validObj(animInst) then
+                    local slotName = (BossConfig.Phase1 and BossConfig.Phase1.AnimSlotName) or 'DefaultSlot'
+                    local blendIn = (BossConfig.Phase1 and BossConfig.Phase1.AnimBlendIn) or 0.12
+                    local blendOut = (BossConfig.Phase1 and BossConfig.Phase1.AnimBlendOut) or 0.15
+                    local dynMontage = animInst:PlaySlotAnimationAsDynamicMontage(
+                        animObj, slotName, blendIn, blendOut, rate, 1, -1.0, 0.0
+                    )
+                    if validObj(dynMontage) then
+                        self.Phase1ActiveMontage = dynMontage
+                    else
+                        ugcprint('[BossPhase1] ERROR: PlaySlotAnimationAsDynamicMontage failed: ' .. tostring(path))
+                    end
+                else
+                    ugcprint('[BossPhase1] ERROR: AnimInstance unavailable on Mesh for: ' .. tostring(path))
+                end
+            end
+        end
+    end
+    if type(effectPath) == 'string' and effectPath ~= '' then
+        local loc = hasEffectLoc and {X = ex, Y = ey, Z = ez} or self:K2_GetActorLocation()
+        spawnLocalPhase1Effect(self, effectPath, loc, 1.0, nil)
+    end
+end
 
 -- function TheHeadTeacher:ReceiveBeginPlay()
 --     TheHeadTeacher.SuperClass.ReceiveBeginPlay(self)
@@ -124,6 +233,29 @@ local TheHeadTeacher = {}
 ---@param FDamageEvent DamageEvent 伤害事件
 ---@param DamageTypeID int32 伤害类型
 function TheHeadTeacher:BPDie(KillingDamage, EventInstigator, DamageCauser, DamageEvent, DamageTypeID)
+    if self.BossPhase1Mode == true then
+        if not KismetSystemLibrary.IsDedicatedServer(self) then
+            stopPhase1DynamicMontage(self)
+            if validObj(self.EnemyArrow) and self.EnemyArrow.StopArrow then
+                self.EnemyArrow:StopArrow()
+            end
+            -- 一阶段血量清空时在客户端原地播放转阶段烟雾特效，并在配置时长后自动销毁。
+            local transition = BossConfig.Transition
+            if transition and type(transition.EffectPath) == 'string' and transition.EffectPath ~= '' then
+                spawnLocalPhase1Effect(
+                    self, transition.EffectPath, self:K2_GetActorLocation(),
+                    transition.EffectScale or 1.0, transition.EffectLifetimeSeconds
+                )
+            end
+        end
+        if self:HasAuthority() then
+            Phase1Combat.Stop(self)
+            UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEngineAdapter').NotifyDeath(self, EventInstigator)
+        else
+            Footsteps.End(self)
+        end
+        return
+    end
     if not KismetSystemLibrary.IsDedicatedServer(self) then self.EnemyArrow:StopArrow() end
     if self:HasAuthority() then
         -- 只有服务端才可以掉落
@@ -205,21 +337,89 @@ TheHeadTeacher.HTCaptureState = {
     VisionSignature = "0", VisionPlayerKeys = "", VisionProgress = "", VisionLockedKey = -1,
 }
 TheHeadTeacher.CharacterSpeechState = {RowId='', Serial=0, StartedAt=0, ExpiresAt=0}
+-- 复制标记：为 true 时切换为最终 Boss 一阶段战斗模式，屏蔽教室巡逻抓捕与头顶/箭头提示。
+TheHeadTeacher.BossPhase1Mode = false
 
--- 初始化可视组件，并处理客户端加入时已有的抓捕和对白状态。
+-- 将当前班主任实例切换为一阶段 Boss 表现：解除无敌并允许受击、隐藏教室组件并关闭巡逻提示。
+local function applyBossPhase1Mode(self)
+    if self.BossPhase1Mode ~= true then return end
+    self.bCanBeDamaged = true
+    self.bInvincible = type(self.bInvincible) == 'number' and 0 or false
+    for _, name in ipairs(ClassroomVisibilityComponents) do
+        local comp = self[name]
+        if validObj(comp) and comp.SetVisibility then
+            comp:SetVisibility(false, true)
+        end
+    end
+    for _, name in ipairs(ClassroomCollisionComponents) do
+        local comp = self[name]
+        if validObj(comp) and comp.SetCollisionEnabled then
+            comp:SetCollisionEnabled(0)
+        end
+    end
+    if not KismetSystemLibrary.IsDedicatedServer(self) then
+        if validObj(self.EnemyArrow) and self.EnemyArrow.StopArrow then
+            self.EnemyArrow:StopArrow()
+        end
+    end
+    if self:HasAuthority() then
+        self.HTDetectionEnabled = false
+    else
+        Speech.End(self)
+        Footsteps.End(self)
+        Presentation.End(self)
+    end
+end
+
+-- 服务端入口：将操场生成的班主任实例启用为一阶段 Boss，并按操场包围盒启动三技能战斗状态机。
+function TheHeadTeacher:EnableBossPhase1Mode(playgroundBounds)
+    if not self:HasAuthority() then return false end
+    self.BossPhase1Mode = true
+    self.BossPlaygroundBounds = playgroundBounds
+    applyBossPhase1Mode(self)
+    self:ForceNetUpdate()
+    return Phase1Combat.Start(self, playgroundBounds)
+end
+
+-- 服务端调用：向全体客户端广播一次一阶段技能动画与特效（监听服务器同步在本地播放）。
+function TheHeadTeacher:BroadcastPhase1Action(montagePath, playRate, effectPath, effectLocation)
+    if not self:HasAuthority() then return end
+    local hasLoc = type(effectLocation) == 'table'
+    local ex = hasLoc and (tonumber(effectLocation.X) or 0) or 0
+    local ey = hasLoc and (tonumber(effectLocation.Y) or 0) or 0
+    local ez = hasLoc and (tonumber(effectLocation.Z) or 0) or 0
+    UnrealNetwork.CallUnrealRPC_Multicast(
+        self, 'Multicast_PlayPhase1Action',
+        montagePath or '', tonumber(playRate) or 1.0, effectPath or '', hasLoc, ex, ey, ez
+    )
+    playLocalPhase1Action(self, montagePath, playRate, effectPath, hasLoc, ex, ey, ez)
+end
+
+-- 远端客户端接收技能表现广播；权威端已在 BroadcastPhase1Action 中本地播放，跳过重复执行。
+function TheHeadTeacher:Multicast_PlayPhase1Action(montagePath, playRate, effectPath, hasLoc, ex, ey, ez)
+    if self:HasAuthority() then return end
+    playLocalPhase1Action(self, montagePath, playRate, effectPath, hasLoc, ex, ey, ez)
+end
+
+-- 初始化可视组件，并处理客户端加入时已有的抓捕、对白或一阶段 Boss 模式状态。
 function TheHeadTeacher:ReceiveBeginPlay()
     TheHeadTeacher.SuperClass.ReceiveBeginPlay(self)
-    if not KismetSystemLibrary.IsDedicatedServer(self) then
-        self.EnemyArrow:SetDetectionProvider(readArrowDetection)
-    end
-    H.setupCone(self)
     -- Both ends: a client-side copy that still blocks players would push the carried
     -- player around and would let a player body-block the monster in local prediction.
     H.ignorePlayers(self)
     if self:HasAuthority() then
         -- This monster's head socket must remain current on the dedicated server.
         self.Mesh.MeshComponentUpdateFlag = 0
-    elseif self.HTCaptureState then
+    end
+    if self.BossPhase1Mode == true then
+        applyBossPhase1Mode(self)
+        return
+    end
+    if not KismetSystemLibrary.IsDedicatedServer(self) then
+        self.EnemyArrow:SetDetectionProvider(readArrowDetection)
+    end
+    H.setupCone(self)
+    if not self:HasAuthority() and self.HTCaptureState then
         -- Late join: apply whatever the server already published for this monster.
         Presentation.Carrier(self, self.HTCaptureState)
     end
@@ -229,27 +429,32 @@ function TheHeadTeacher:ReceiveBeginPlay()
     end
 end
 
--- 声明侦测、抓捕和当前对白的复制状态。
+-- 声明侦测、抓捕、当前对白及一阶段 Boss 模式的复制状态。
 function TheHeadTeacher:GetReplicatedProperties()
     return "HTDetectionEnabled", "HTViewDistance", "HTViewFullAngle",
         "HTConePitch", "HTConeYaw", "HTConeRoll", "HTAttachSocket",
         "HTCarryOffsetX", "HTCarryOffsetY", "HTCarryOffsetZ",
         "HTCarryOffsetPitch", "HTCarryOffsetYaw", "HTCarryOffsetRoll",
-        "HTCaptureState", "CharacterSpeechState"
+        "HTCaptureState", "CharacterSpeechState", "BossPhase1Mode"
 end
 
-function TheHeadTeacher:OnRep_HTViewDistance() H.setupCone(self) end
-function TheHeadTeacher:OnRep_HTViewFullAngle() H.setupCone(self) end
-function TheHeadTeacher:OnRep_HTConePitch() H.setupCone(self) end
-function TheHeadTeacher:OnRep_HTConeYaw() H.setupCone(self) end
-function TheHeadTeacher:OnRep_HTConeRoll() H.setupCone(self) end
-function TheHeadTeacher:OnRep_HTAttachSocket() H.setupCone(self) end
+function TheHeadTeacher:OnRep_BossPhase1Mode()
+    applyBossPhase1Mode(self)
+end
+
+function TheHeadTeacher:OnRep_HTViewDistance() if self.BossPhase1Mode ~= true then H.setupCone(self) end end
+function TheHeadTeacher:OnRep_HTViewFullAngle() if self.BossPhase1Mode ~= true then H.setupCone(self) end end
+function TheHeadTeacher:OnRep_HTConePitch() if self.BossPhase1Mode ~= true then H.setupCone(self) end end
+function TheHeadTeacher:OnRep_HTConeYaw() if self.BossPhase1Mode ~= true then H.setupCone(self) end end
+function TheHeadTeacher:OnRep_HTConeRoll() if self.BossPhase1Mode ~= true then H.setupCone(self) end end
+function TheHeadTeacher:OnRep_HTAttachSocket() if self.BossPhase1Mode ~= true then H.setupCone(self) end end
 
 -- Capture replaces the old damage settlement: the caught player is carried to a
 -- prison post instead of being eliminated. Returns started, reason so the Catch
 -- task can decide whether to stay Running (see BTT_HTCatch).
 function TheHeadTeacher:HandleCaughtPlayer(Target, ChaseSequenceId, Controller)
     if not self:HasAuthority() then return false, 'NOT_AUTHORITY' end
+    if self.BossPhase1Mode == true then return false, 'BOSS_PHASE1_MODE' end
     local started, reason = C.begin(self, Target)
     ugcprint("[HeadTeacher] Catch sequence="..tostring(ChaseSequenceId)..
         " started="..tostring(started).." result="..tostring(reason))
@@ -257,18 +462,22 @@ function TheHeadTeacher:HandleCaughtPlayer(Target, ChaseSequenceId, Controller)
 end
 
 function TheHeadTeacher:OnRep_HTCaptureState()
-    if self:HasAuthority() then return end
+    if self:HasAuthority() or self.BossPhase1Mode == true then return end
     Presentation.Carrier(self, self.HTCaptureState)
 end
 
 -- 把服务端选定的台词交给本地头顶气泡。
 function TheHeadTeacher:OnRep_CharacterSpeechState()
+    if self.BossPhase1Mode == true then return end
     Speech.Receive(self)
 end
 
--- 退场时在对应执行端收起提示、声音和抓捕状态。
+-- 退场时在对应执行端收起提示、声音、抓捕及一阶段 Boss 战斗状态。
 function TheHeadTeacher:ReceiveEndPlay(Reason)
     if self:HasAuthority() then
+        if self.BossPhase1Mode == true then
+            Phase1Combat.Stop(self)
+        end
         -- Never leave a player attached to an actor that is going away.
         C.cancel(self, 'MONSTER_DESTROYED')
     else

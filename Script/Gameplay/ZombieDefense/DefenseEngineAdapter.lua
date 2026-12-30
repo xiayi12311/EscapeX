@@ -424,14 +424,44 @@ function Adapter.Spawn(context, plan, onDeath, difficulty)
     return actor
 end
 
-function Adapter.SpawnBoss(context, plan, onDeath)
+-- 设置 Boss 权威最大生命与当前生命，确保一/二阶段按 1:3 比例与人数倍率生效。
+local function applyBossStats(actor, healthMax, maxSpeed)
+    if type(healthMax) == 'number' and healthMax > 0 and healthMax < math.huge then
+        UGCAttributeSystem.SetGameAttributeValue(actor, 'HealthMax', healthMax)
+        UGCAttributeSystem.SetGameAttributeValue(actor, 'Health', healthMax)
+    end
+    if type(maxSpeed) == 'number' and maxSpeed > 0 and maxSpeed < math.huge then
+        UGCGenericCharacterSystem.SetMaxSpeed(actor, maxSpeed, 0)
+    end
+end
+
+-- 生成一阶段或二阶段 Boss，并登记权威死亡回调与初始属性。
+function Adapter.SpawnBoss(context, plan, onDeath, options)
     Adapter.ValidateContext(context)
+    local opts = options or {}
     local point = plan.Point
-    if not KismetSystemLibrary.IsValid(point) then return nil, 'BOSS_SPAWN_POINT_UNAVAILABLE' end
-    local actor = UGCGenericCharacterSystem.SpawnGenericCharacter(context, plan.Class,
-        point:K2_GetActorLocation(), point:K2_GetActorRotation())
+    local location = opts.Location or (KismetSystemLibrary.IsValid(point) and point:K2_GetActorLocation() or nil)
+    local rotation = opts.Rotation or (KismetSystemLibrary.IsValid(point) and point:K2_GetActorRotation() or nil)
+    local cls = opts.Class or plan.Class
+    if not location or not rotation then return nil, 'BOSS_SPAWN_POINT_UNAVAILABLE' end
+    if not cls then return nil, 'BOSS_CLASS_UNAVAILABLE' end
+    local actor = UGCGenericCharacterSystem.SpawnGenericCharacter(context, cls, location, rotation)
     if not KismetSystemLibrary.IsValid(actor) then return nil, 'BOSS_SPAWN_FAILED' end
+    applyBossStats(actor, opts.HealthMax, opts.MaxSpeed)
     bindings[actor] = {Context = context, OnDeath = onDeath}
+    return actor
+end
+
+-- 在腐蚀毒雨落点生成二阶段 Boss 召唤小怪，登记死亡回调并立即锁定最近存活玩家。
+function Adapter.SpawnBossSummon(context, enemyClass, location, rotation, onDeath)
+    Adapter.ValidateContext(context)
+    if not enemyClass or not location then return nil, 'BOSS_SUMMON_INVALID_ARGS' end
+    local actor = UGCGenericCharacterSystem.SpawnGenericCharacter(
+        context, enemyClass, location, rotation or {Pitch = 0, Yaw = 0, Roll = 0}
+    )
+    if not KismetSystemLibrary.IsValid(actor) then return nil, 'BOSS_SUMMON_SPAWN_FAILED' end
+    bindings[actor] = {Context = context, OnDeath = onDeath}
+    Adapter.AssignBossSummonTarget(actor)
     return actor
 end
 
@@ -574,6 +604,77 @@ local function livingPlayers()
     end
     table.sort(keys)
     return players, keys
+end
+
+-- 为二阶段腐蚀毒雨召唤小怪锁定或刷新强制仇恨目标；原目标仍存活且可见时保持不变，否则切锁最近存活玩家。
+function Adapter.AssignBossSummonTarget(actor, players, keys)
+    if not KismetSystemLibrary.IsValid(actor) or not UGCGenericCharacterSystem.IsAlive(actor) then
+        return nil
+    end
+    local binding = bindings[actor]
+    if not binding then return nil end
+    if not players or not keys then
+        players, keys = livingPlayers()
+    end
+    -- 原目标仍在存活可见名单中时无需反复重设强制仇恨。
+    if binding.PlayerKey and players[binding.PlayerKey] == binding.Player and KismetSystemLibrary.IsValid(binding.Player) then
+        return binding.Player
+    end
+    local origin = actor:K2_GetActorLocation()
+    local bestPawn, bestKey, bestDistSq = nil, nil, math.huge
+    for _, key in ipairs(keys) do
+        local pawn = players[key]
+        if KismetSystemLibrary.IsValid(pawn) then
+            local loc = pawn:K2_GetActorLocation()
+            local dx, dy, dz = loc.X - origin.X, loc.Y - origin.Y, loc.Z - origin.Z
+            local distSq = dx * dx + dy * dy + dz * dz
+            if distSq < bestDistSq then
+                bestDistSq, bestPawn, bestKey = distSq, pawn, key
+            end
+        end
+    end
+    if bestPawn then
+        actor:SetForceHatredTarget(bestPawn)
+        binding.Player, binding.PlayerKey = bestPawn, bestKey
+    elseif binding.Player then
+        actor:RemoveForceHatredTarget()
+        binding.Player, binding.PlayerKey = nil, nil
+    end
+    return bestPawn
+end
+
+-- 批量刷新场上所有召唤小怪的锁定目标并清理已失效引用，返回当前仍存活的召唤小怪数量。
+function Adapter.RefreshBossSummonTargets(summons)
+    if type(summons) ~= 'table' then return 0 end
+    local players, keys = livingPlayers()
+    local alive = 0
+    for actor in pairs(summons) do
+        if KismetSystemLibrary.IsValid(actor) and UGCGenericCharacterSystem.IsAlive(actor) then
+            Adapter.AssignBossSummonTarget(actor, players, keys)
+            alive = alive + 1
+        else
+            summons[actor] = nil
+        end
+    end
+    return alive
+end
+
+-- 为二阶段活跃召唤怪启动或停止周期锁敌刷新定时器，确保原目标失效时自动切锁最近存活玩家。
+function Adapter.StopBossSummonTargeting(run)
+    if run and run.BossSummonTargetTimer then
+        UGCTimerUtility.RemoveLuaTimer(run.BossSummonTargetTimer)
+        run.BossSummonTargetTimer = nil
+    end
+end
+
+function Adapter.EnsureBossSummonTargeting(run, isActiveFn, intervalSeconds)
+    if not run or run.BossSummonTargetTimer then return end
+    local interval = tonumber(intervalSeconds) or 1.0
+    run.BossSummonTargetTimer = UGCTimerUtility.CreateLuaTimer(interval, function()
+        if not isActiveFn() or Adapter.RefreshBossSummonTargets(run.BossSummons) == 0 then
+            Adapter.StopBossSummonTargeting(run)
+        end
+    end, true, 'EscapeX.BossSummonTargeting')
 end
 
 local function applyTarget(actor, binding, target, controller, stopRadius)

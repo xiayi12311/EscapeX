@@ -34,7 +34,15 @@ local function target(c, pawn)
                 if Display.InRange(actor, pawn) and actor.RemainingSales ~= 0 then return actor, true end
                 return nil
             end
-            if UE.IsA(actor, c.class) and actor.Enabled == true and Start.InRange(actor,pawn) then return actor end
+            if UE.IsA(actor, c.class) and actor.Enabled == true and Start.InRange(actor,pawn) then
+                -- 启动点在启动后不再显示常规交互按钮，仅当存在本人可领取的喷射器资格时保留聚焦。
+                if actor.DefenseStarted == true then
+                    local rewardRun = Start.RewardRunId(actor, pawn, c.key)
+                    if rewardRun and rewardRun ~= c.claimedReward then return actor end
+                    return nil
+                end
+                return actor
+            end
             return nil
         end
     end
@@ -139,7 +147,14 @@ function M.DisplayResult(request, message, success)
     local point = c.displayPending.Point
     c.displayPending = nil
     if c.target == point and valid(point) then c.displayMessage = message end
-    if success then c.pc:ClientSchoolTip(message) end
+    if success then
+        -- 记录本机成功购买过的展示商品编号，供高亮引导关闭对应无限库存武器（如沙漠之鹰）的引导光效。
+        if valid(point) and point.CommodityID then
+            c.pc.PurchasedDisplayCommodities = c.pc.PurchasedDisplayCommodities or {}
+            c.pc.PurchasedDisplayCommodities[point.CommodityID] = true
+        end
+        c.pc:ClientSchoolTip(message)
+    end
 end
 
 function M.Update()
@@ -171,9 +186,10 @@ function M.Update()
         c.playedSawFlamethrowerVO = true
         VoiceOver.PlayLocal(c.pc, 'VO034')
     end
-    local show = valid(point) and not display
-    local reward = show and not shop and Start.RewardRunId(point, pawn, c.key)
+    local reward = valid(point) and not shop and not display and Start.RewardRunId(point, pawn, c.key)
     if reward == c.claimedReward then reward = nil end
+    -- 启动后除本人可领取喷射器外，不显示任何交互按钮（充能提示已移至模型 3DUI）。
+    local show = valid(point) and not display and (shop or reward ~= nil or point.DefenseStarted ~= true)
     c.reward = reward
     c.widget:SetButtonVisible(show)
     local projected = false
@@ -184,11 +200,9 @@ function M.Update()
         elseif reward then
             label = c.rewardPending and '拾取中' or '拾取火焰喷射器'
             anchor = point.FlamethrowerDisplay
-        elseif Start.IsCharging(point) then
-            label = Start.Config.ChargingLabel
         else
-            label = point.DefenseStarted and Start.Config.StartedLabel or
-                (c.pending and Start.Config.PendingLabel or (c.error and ('启动失败: '..c.error) or Start.Config.Label))
+            label = c.pending and Start.Config.PendingLabel
+                or (c.error and ('启动失败: '..c.error) or Start.Config.Label)
         end
         c.widget.WBP_Interact_Left:Configure(c.widget,label)
         projected = c.widget:SetWorldAnchor(c.pc,anchor:K2_GetComponentLocation())

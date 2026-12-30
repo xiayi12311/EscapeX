@@ -12,10 +12,74 @@ local PlaybackScope = 'GymChase'
 local ActiveStage = {Priority=35,Title='追上女孩',Hint='追上女孩，拿回档案袋',HideCount=true}
 local CutsceneStage = {Priority=ActiveStage.Priority,Hidden=true}
 local RunClassPath = 'Asset/Sequences/Run.Run_C'
+-- 终点过场（BP_GYMChaseTrigger_Girl02）播完后全员传送至防守建筑西侧正门内侧的参数配置。
+-- 4 个偏移槽位用于多人同传时错开站位，避免角色胶囊体彼此重叠卡模。
+local DefenseEntranceTeleport = {
+    Anchor = {X = 23420, Y = 25798, Z = 220},
+    FacingYaw = 0,
+    CapsuleHalfHeightOffset = 92,
+    ProjectionExtent = {X = 160, Y = 160, Z = 320},
+    SlotOffsets = {
+        {X = 0, Y = 0},
+        {X = 0, Y = -95},
+        {X = 95, Y = 0},
+        {X = 95, Y = -95},
+    },
+}
 
 -- 判断状态或序列引用在关卡销毁之前是否有效。
 local function valid(object)
     return object ~= nil and KismetSystemLibrary.IsValid(object)
+end
+
+-- 将所有在线且存活的玩家传送到防守建筑西侧入口内侧，并朝向室内启动点方向。
+-- 仅在服务端于终点过场结束切入 Complete 阶段时调用。
+local function teleportAllToDefenseEntrance(gs)
+    if not valid(gs) or not gs:HasAuthority() then return end
+    local controllers = UGCGameSystem.GetAllPlayerController(false) or {}
+    local slotIndex = 0
+    local rotation = {Pitch = 0, Yaw = DefenseEntranceTeleport.FacingYaw, Roll = 0}
+    for _, pc in pairs(controllers) do
+        if valid(pc) then
+            local key = UGCGameSystem.GetPlayerKeyByPlayerController(pc)
+            local pawn = UGCGameSystem.GetPlayerPawnByPlayerController(pc)
+            if type(key) == 'number' and key >= 0
+                and UGCPlayerStateSystem.IsAlive(key)
+                and not UGCPlayerStateSystem.IsExit(key)
+                and valid(pawn) then
+                slotIndex = slotIndex + 1
+                local offsets = DefenseEntranceTeleport.SlotOffsets
+                local offset = offsets[((slotIndex - 1) % #offsets) + 1]
+                local raw = {
+                    X = DefenseEntranceTeleport.Anchor.X + offset.X,
+                    Y = DefenseEntranceTeleport.Anchor.Y + offset.Y,
+                    Z = DefenseEntranceTeleport.Anchor.Z,
+                }
+                local target = raw
+                local okProj, projected = UGCNavigationSystem.ProjectPointToNavigation(
+                    gs, raw, DefenseEntranceTeleport.ProjectionExtent)
+                if okProj and projected then
+                    target = {
+                        X = projected.X,
+                        Y = projected.Y,
+                        Z = projected.Z + DefenseEntranceTeleport.CapsuleHalfHeightOffset,
+                    }
+                else
+                    ugcprint(string.format(
+                        '[GYMChase] WARN: teleport nav projection failed player=%d raw=(%.1f,%.1f,%.1f)',
+                        key, raw.X, raw.Y, raw.Z))
+                end
+                local okMove, moved = pcall(function()
+                    return pawn:K2_SetActorLocation(target, false, {}, true)
+                end)
+                pcall(function() pawn:K2_SetActorRotation(rotation, true) end)
+                pcall(function() pc:SetControlRotation(rotation) end)
+                ugcprint(string.format(
+                    '[GYMChase] Teleported player=%d dest=(%.1f,%.1f,%.1f) ok=%s moved=%s',
+                    key, target.X, target.Y, target.Z, tostring(okMove), tostring(moved)))
+            end
+        end
+    end
 end
 
 -- 加载追逐路线 Actor 的类，用于区分通用 AS 触发盒与体育馆路线。
@@ -141,7 +205,10 @@ function GymChase.Enter(trigger)
     local bag = gs.GirlBagPickup
     -- 放置拾取物后，原抢袋起点盒不再自动播放。体育馆起点和追逐终点仍走原逻辑。
     if valid(bag) and not isEnd and trigger~=bag and trigger.CutsceneSequence==bag.CutsceneSequence then return false end
-    if phase~=expectedPhase and not (trigger==bag and not isEnd and phase=='Active') then return false end
+    -- 终点过场（BP_GYMChaseTrigger_Girl02）允许在 Active 或 Idle 阶段首次触发，
+    -- 保证绕过起点拾取盒时全队仍能同步播放告别过场并在结束后传送进防守建筑，且整局仅播一次。
+    local endAllowed = isEnd and (phase == 'Active' or phase == 'Idle')
+    if not endAllowed and phase~=expectedPhase and not (trigger==bag and not isEnd and phase=='Active') then return false end
 
     local sequence = trigger.CutsceneSequence
     if not valid(sequence) then
@@ -169,9 +236,11 @@ function GymChase.Enter(trigger)
         local cue = nextPhase=='Active' and gs.GymChasePendingRunCue or nil
         gs.GymChasePendingRunCue = nil
         publish(gs,{Phase=nextPhase,RunCue=cue})
-        -- 起点过场结束进入追逐阶段时向全队播报追女孩台词。
+        -- 起点过场结束进入追逐阶段时向全队播报追女孩台词；终点过场结束后全员传送进防守建筑入口。
         if nextPhase == 'Active' then
             VoiceOver.PlayAll(gs, 'VO031')
+        elseif nextPhase == 'Complete' then
+            teleportAllToDefenseEntrance(gs)
         end
     end,false,'EscapeX.GYMChase')
     return true

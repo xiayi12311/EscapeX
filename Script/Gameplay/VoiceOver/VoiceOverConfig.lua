@@ -331,21 +331,23 @@ Config.Entries = {
         Subtitle = '谁允许你们离开教室的？',
         EventPath = 'Asset/WwiseEvent/VO041.VO041',
         AudioDuration = 3.504, Duration = 4.004,
-        Audience = 'All', ShowSubtitle = true, Status = 'Reserved',
+        Audience = 'All', ShowSubtitle = true, Status = 'Active',
+        -- 全员进操场先播 VO040，一阶段 Boss 出场台词 Queue 在其后，避免互相截断。
+        Queue = true,
     },
     VO042 = {
         Id = 'VO042', Code = 42, Scene = '操场', Speaker = '班主任',
         Subtitle = '不听话……你们都不听话！',
         EventPath = 'Asset/WwiseEvent/VO042.VO042',
         AudioDuration = 4.632, Duration = 5.132,
-        Audience = 'All', ShowSubtitle = true, Status = 'Reserved',
+        Audience = 'All', ShowSubtitle = true, Status = 'Active',
     },
     VO043 = {
         Id = 'VO043', Code = 43, Scene = '操场', Speaker = '班主任',
         Subtitle = '你们……谁也别想走！',
         EventPath = 'Asset/WwiseEvent/VO043.VO043',
         AudioDuration = 4.344, Duration = 4.844,
-        Audience = 'All', ShowSubtitle = true, Status = 'Reserved',
+        Audience = 'All', ShowSubtitle = true, Status = 'Active',
     },
     VO044 = {
         Id = 'VO044', Code = 44, Scene = '战斗通用', Speaker = '广播',

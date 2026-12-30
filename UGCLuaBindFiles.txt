@@ -120,11 +120,14 @@ Script/Gameplay/StartSequence.lua
 Script/Gameplay/VoiceOver/VoiceOverConfig.lua
 Script/Gameplay/VoiceOver/VoiceOverService.lua
 Script/Gameplay/ZombieDefense/BossBreakAim.lua
+Script/Gameplay/ZombieDefense/BossDualPhaseConfig.lua
+Script/Gameplay/ZombieDefense/BossPhase1Combat.lua
 Script/Gameplay/ZombieDefense/BossWeaknessSkill.lua
 Script/Gameplay/ZombieDefense/DefenseBarricade.lua
 Script/Gameplay/ZombieDefense/DefenseBoardFocus.lua
 Script/Gameplay/ZombieDefense/DefenseBoardInteraction.lua
 Script/Gameplay/ZombieDefense/DefenseBoardPresentation.lua
+Script/Gameplay/ZombieDefense/DefenseBossSummon.lua
 Script/Gameplay/ZombieDefense/DefenseCatalog.lua
 Script/Gameplay/ZombieDefense/DefenseConfig.lua
 Script/Gameplay/ZombieDefense/DefenseEngineAdapter.lua

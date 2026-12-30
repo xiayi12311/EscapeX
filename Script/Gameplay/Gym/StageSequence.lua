@@ -69,7 +69,11 @@ function StageSequence.RefreshLocal(pc, scope, timeline)
     if pc[playedField]==timeline.StartsAt then return end
     StageSequence.ClearLocal(pc,scope)
     local now = Clock.ApproxServerNow(pc)
-    if not now or now>=timeline.EndsAt then return end
+    if not now then
+        ugcprint('['..scope..'] ERROR: client server-clock unavailable, cannot sync sequence '..tostring(timeline.Path))
+        return
+    end
+    if now>=timeline.EndsAt then return end
     pc[playedField] = timeline.StartsAt
     local sequence = UE.LoadObject(timeline.Path)
     if not valid(sequence) then

@@ -127,6 +127,10 @@ function M.Result(sequence, ok, completed, message, retryAfter)
         hold.submitted = false
     elseif completed or not ok then
         hold.finished = true
+        if ok and completed then
+            -- 记录本机已完成首次装板，供窗户高亮引导立即关闭。
+            c.pc.InstalledDefenseBoard = true
+        end
         if not ok then c.pc:ClientSchoolTip(message) end
     else
         hold.accepted = true

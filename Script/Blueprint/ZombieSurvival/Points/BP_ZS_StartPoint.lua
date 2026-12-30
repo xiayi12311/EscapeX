@@ -24,7 +24,7 @@ function Point:OnRep_DefenseStarted()
     self:OnRep_DefenseHUDState()
 end
 
--- 直接更新原生进度控件，避免世界空间画布插槽尺寸受运行时适配影响。
+-- 直接更新原生进度控件与上方状态文字，避免世界空间画布插槽尺寸受运行时适配影响。
 function Point:RefreshChargeDisplay()
     local display = self.ChargeDisplay
     if KismetSystemLibrary.IsDedicatedServer(self) or not UE.IsValid(display) then return end
@@ -33,14 +33,23 @@ function Point:RefreshChargeDisplay()
     local state = self.DefenseHUDState
     local percent = state and state.Phase ~= 'Failed' and state.Percent or 0
     percent = math.max(0, math.min(1, percent))
-    if self.ChargeWidget == widget and self.ChargePercent == percent then return end
+    -- 仅在装置已启动且充能尚未达到 100% 时显示 3DUI 上方的「装置充能中」文字。
+    local charging = self.DefenseStarted == true and state ~= nil
+        and (state.Phase == 'Preparing' or state.Phase == 'Fighting')
+        and percent < 1
+    if self.ChargeWidget == widget and self.ChargePercent == percent and self.ChargeStatusShowing == charging then
+        return
+    end
     if self.ChargeWidget ~= widget then
         self.ChargeProgress = assert(widget:GetWidgetFromName('ChargeProgress'), '[ZombieDefense] 缺少 ChargeProgress')
+        self.ChargeStatusText = assert(widget:GetWidgetFromName('ChargeStatusText'), '[ZombieDefense] 缺少 ChargeStatusText')
         self.ChargeWidget = widget
     end
     self.ChargeProgress:SetPercent(percent)
+    self.ChargeStatusText:SetVisibility(charging and ESlateVisibility.SelfHitTestInvisible or ESlateVisibility.Collapsed)
     display:RequestRedraw()
     self.ChargePercent = percent
+    self.ChargeStatusShowing = charging
 end
 
 -- 仅用领取名单控制奖励光效；喷射器模型独立常驻。

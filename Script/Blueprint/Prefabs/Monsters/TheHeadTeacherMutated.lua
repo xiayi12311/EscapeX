@@ -19,8 +19,8 @@ local TheHeadTeacherMutated = {}
 
 local CombatTreeResource = 'Asset/Blueprint/Prefabs/Monsters/BT_HeadTeacherMutated_Combat.BT_HeadTeacherMutated_Combat'
 
-
 local Weakness = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossWeaknessSkill')
+local BossConfig = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossDualPhaseConfig')
 
 local function valid(object)
     return object ~= nil and KismetSystemLibrary.IsValid(object)
@@ -73,6 +73,11 @@ function TheHeadTeacherMutated:ReceiveBeginPlay()
 
     self.BossToughnessMax = self.ToughnessMax
     self.BossToughness = self.BossToughnessMax
+    -- 按策划案对齐二阶段移速（玩家奔跑速度的 45%）。
+    local p2Speed = BossConfig.SpeedForPhase('Phase2')
+    if type(p2Speed) == 'number' and p2Speed > 0 then
+        UGCGenericCharacterSystem.SetMaxSpeed(self, p2Speed, 0)
+    end
 
     UGCTimerUtility.CreateLuaTimer(0, function()
         if not valid(self) or not UGCGenericCharacterSystem.IsAlive(self) then return end

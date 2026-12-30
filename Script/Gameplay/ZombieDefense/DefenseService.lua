@@ -4,6 +4,8 @@ local Engine = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEn
 local PlaygroundGate = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefensePlaygroundGate')
 local GroundRoute = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteService')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local BossConfig = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossDualPhaseConfig')
+local BossSummon = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseBossSummon')
 local Service = {}
 Service.__index = Service
 local active = setmetatable({}, {__mode = 'k'})
@@ -29,13 +31,17 @@ local function playBoardDamage(actor, hit)
     end
 end
 
-local function publishBoardInteraction(barricade, enabled)
+-- 同步所有窗点的补板交互可用状态；出口窗开放后通过 blockedWindowName 禁止再次封上出口。
+local function publishBoardInteraction(barricade, enabled, blockedWindowName)
     if not barricade then return end
     for _, window in ipairs(barricade.List) do
         local actor = window.Actor
         if KismetSystemLibrary.IsValid(actor) then
-            local installer = enabled and window.Installer or nil
-            local available = enabled and actor.Enabled == true and installer == nil and #window.Climbers == 0 and window.CrossingCount == 0
+            local isExitBlocked = blockedWindowName ~= nil
+                and KismetSystemLibrary.GetObjectName(actor) == blockedWindowName
+            local installer = enabled and not isExitBlocked and window.Installer or nil
+            local available = enabled and not isExitBlocked and actor.Enabled == true and installer == nil
+                and #window.Climbers == 0 and window.CrossingCount == 0
                 and #window.Boards < window.Config.BoardsPerWindow
             local old = actor.DefenseBoardInteractionState
             if not old or old.Available ~= available or old.Installer ~= installer then
@@ -106,6 +112,24 @@ local function clearExitWindowBoards(service, encounterId, run)
     end
 end
 
+-- 开放守点北侧出口并切入操场集结引导：在最后一波充能 100% 时立即调用，幂等防重复触发。
+local function openPlaygroundExit(service, encounterId, run, queueVoice)
+    if run.ExitOpened then return end
+    run.ExitOpened = true
+    clearExitWindowBoards(service, encounterId, run)
+    setDefenseExitGate(service, encounterId, false)
+    if not run.ExitOpenVOPlayed then
+        run.ExitOpenVOPlayed = true
+        -- 出口开放时全队播报反击台词；若与充能完成语音同帧触发则排队播放避免覆盖。
+        VoiceOver.PlayAll(service.Context, 'VO039', queueVoice and {Queue = true} or nil)
+    end
+    if run.BossPlan and run.PlaygroundSpec and not run.BossState then
+        run.BossState = 'WaitingPlayground'
+        run.PlaygroundProgress = {InsideCount = 0, TotalCount = 0}
+        GroundRoute.RefreshAll(service.Context, true)
+    end
+end
+
 -- 判断给定遭遇是否已经进入终态（成功或失败），用于阻止结束后继续补板。
 local function isEncounterEnded(run)
     if not run then return false end
@@ -137,33 +161,175 @@ local function prepareBoss(context, config)
     if type(points) ~= 'table' or #points ~= 1 or not KismetSystemLibrary.IsValid(points[1]) then
         return nil, 'BOSS_SPAWN_POINT_INVALID'
     end
-    local class = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(config.ClassPath))
-    if not class then return nil, 'BOSS_CLASS_UNAVAILABLE' end
+    local phase2Path = (BossConfig.Phase2 and BossConfig.Phase2.ClassPath) or config.ClassPath
+    local phase2Class = UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(phase2Path))
+    if not phase2Class then return nil, 'BOSS_CLASS_UNAVAILABLE' end
+    local phase1Path = BossConfig.Phase1 and BossConfig.Phase1.ClassPath
+    local phase1Class = phase1Path and UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(phase1Path)) or nil
+    if not phase1Class then
+        ugcprint('[ZombieDefense] ERROR: Phase 1 boss class unavailable: ' .. tostring(phase1Path))
+        return nil, 'BOSS_PHASE1_CLASS_UNAVAILABLE'
+    end
+    local summonPath = BossConfig.Phase2 and BossConfig.Phase2.PoisonRainSummon and BossConfig.Phase2.PoisonRainSummon.EnemyClassPath
+    local summonClass = summonPath and UGCObjectUtility.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(summonPath)) or nil
     local playgroundSpec, gateError = PlaygroundGate.ResolveFromWorld(context, config)
     if gateError then return nil, gateError end
-    return {Point = points[1], Class = class, PlaygroundSpec = playgroundSpec}
+    return {
+        Point = points[1],
+        Class = phase2Class,
+        Phase1Class = phase1Class,
+        Phase2Class = phase2Class,
+        SummonClass = summonClass,
+        PlaygroundSpec = playgroundSpec,
+    }
 end
 
-local function spawnBoss(context, run)
-    if not run.BossPlan or (run.BossState and run.BossState ~= 'WaitingPlayground') then return end
-    run.BossState = 'Spawning'
-    local actor, reason = Engine.SpawnBoss(context, run.BossPlan, function(defeated)
-        if run.Boss ~= defeated or run.BossState ~= 'Active' then return end
-        run.BossState = 'Defeated'
-        if KismetSystemLibrary.IsValid(run.StartPoint) then
-            local point=run.StartPoint
-            point.DefenseStatusText='变异班主任已击败'
-            point:SetDefenseHUDState({Phase='Succeeded',RunId=run.Session.InstanceId,CountText=point.DefenseStatusText,
-                Percent=1,Event='BossDefeated',BossState='Defeated'})
+-- 向启动点同步 Boss 阶段状态与重要提示事件，确保所有客户端 HUD 与阶段文本一致。
+local function publishBossHUDState(run, statusText, eventName, bossState)
+    if not KismetSystemLibrary.IsValid(run.StartPoint) then return end
+    local point = run.StartPoint
+    point.DefenseStatusText = statusText
+    point:SetDefenseHUDState({
+        Phase = 'Succeeded',
+        RunId = run.Session.InstanceId,
+        CountText = statusText,
+        Percent = 1,
+        Event = eventName,
+        BossState = bossState,
+    })
+end
+
+-- 取消正在等待的转阶段与一阶段退场定时器，避免 GM 重置或关卡卸载后残留尸体或误刷二阶段 Boss。
+local function cancelBossTransition(run)
+    if run.BossTransitionTimer then
+        UGCTimerUtility.RemoveLuaTimer(run.BossTransitionTimer)
+        run.BossTransitionTimer = nil
+    end
+    if run.Phase1DespawnTimer then
+        UGCTimerUtility.RemoveLuaTimer(run.Phase1DespawnTimer)
+        run.Phase1DespawnTimer = nil
+    end
+    if KismetSystemLibrary.IsValid(run.PendingDespawnBoss) then
+        run.PendingDespawnBoss:K2_DestroyActor()
+    end
+    run.PendingDespawnBoss = nil
+end
+
+-- 统一销毁二阶段腐蚀毒雨召唤的所有存活小怪，并停止召唤怪锁敌刷新定时器。
+local function clearBossSummons(run)
+    BossSummon.Clear(run)
+end
+
+-- 计算一阶段死亡后用于生成二阶段大高个的安全落脚点，优先原地投影到导航网格，失败回落出生点。
+local function resolvePhase2SpawnTransform(context, run, defeated)
+    local fallbackPoint = run.BossPlan and run.BossPlan.Point
+    local fallbackLoc = KismetSystemLibrary.IsValid(fallbackPoint) and fallbackPoint:K2_GetActorLocation() or nil
+    local fallbackRot = KismetSystemLibrary.IsValid(fallbackPoint) and fallbackPoint:K2_GetActorRotation() or {Pitch = 0, Yaw = 0, Roll = 0}
+    if not KismetSystemLibrary.IsValid(defeated) then
+        return fallbackLoc, fallbackRot
+    end
+    local pos = defeated:K2_GetActorLocation()
+    local rot = defeated:K2_GetActorRotation() or fallbackRot
+    if pos then
+        local onNav, projected = UGCNavigationSystem.ProjectPointToNavigation(context, pos, {X = 250, Y = 250, Z = 400})
+        if onNav and projected then
+            return {X = projected.X, Y = projected.Y, Z = projected.Z + 120}, rot
         end
-    end)
+    end
+    return fallbackLoc, fallbackRot
+end
+
+-- 生成二阶段「变异班主任」，设置 3 倍基准血量与 45% 移速，并在击败时清理召唤小怪。
+local function spawnPhase2Boss(service, run, spawnLocation, spawnRotation)
+    if service.Closed or run.BossState ~= 'Transitioning' then return end
+    local context = service.Context
+    if not KismetSystemLibrary.IsValid(context) then return end
+    run.BossState = 'SpawningPhase2'
+    run.BossSummons = run.BossSummons or {}
+    local actor, reason = Engine.SpawnBoss(context, run.BossPlan, function(defeated)
+        if run.Boss ~= defeated or run.BossState ~= 'Phase2Active' then return end
+        run.Boss = nil
+        run.BossState = 'Defeated'
+        clearBossSummons(run)
+        publishBossHUDState(run, '变异班主任已击败', 'BossDefeated', 'Defeated')
+    end, {
+        Class = run.BossPlan.Phase2Class,
+        Location = spawnLocation,
+        Rotation = spawnRotation,
+        HealthMax = BossConfig.HealthForPhase('Phase2', run.PlayerCount),
+        MaxSpeed = BossConfig.SpeedForPhase('Phase2'),
+    })
     if not actor then
         run.BossState = 'SpawnFailed'
         run.Error = reason
+        ugcprint('[ZombieDefense] ERROR: failed to spawn Phase 2 boss: ' .. tostring(reason))
         return
     end
     run.Boss = actor
-    run.BossState = 'Active'
+    run.BossPhase = 2
+    run.BossState = 'Phase2Active'
+    publishBossHUDState(run, '变异班主任已出现', 'BossAppeared', 'Phase2Active')
+    -- 异变完成：全队播报二阶段登场台词 VO043。
+    VoiceOver.PlayAll(context, 'VO043')
+end
+
+-- 启动最终 Boss 双阶段流程：全员进操场后先刷一阶段「西服班主任」，清空血量后再转二阶段。
+local function spawnBoss(service, run)
+    if not run.BossPlan or (run.BossState and run.BossState ~= 'WaitingPlayground') then return end
+    local context = service.Context
+    run.BossState = 'SpawningPhase1'
+    local actor, reason = Engine.SpawnBoss(context, run.BossPlan, function(defeated)
+        if run.Boss ~= defeated or run.BossState ~= 'Phase1Active' then return end
+        local p2Loc, p2Rot = resolvePhase2SpawnTransform(context, run, defeated)
+        run.Boss = nil
+        run.BossState = 'Transitioning'
+        publishBossHUDState(run, '班主任正在异变…', 'BossTransitioning', 'Transitioning')
+        -- 第一条血量清空：全队播报 VO042，延迟过渡后生成二阶段大高个。
+        VoiceOver.PlayAll(context, 'VO042')
+        local duration = (BossConfig.Transition and tonumber(BossConfig.Transition.DurationSeconds)) or 2.5
+        local despawnDelay = BossConfig.Transition and tonumber(BossConfig.Transition.Phase1DespawnDelaySeconds)
+        if despawnDelay == nil then despawnDelay = 0.4 end
+        cancelBossTransition(run)
+        -- 留出短暂同步窗口让客户端在原地起烟后立即销毁一阶段尸体，避免拖到二阶段出场。
+        if despawnDelay <= 0 then
+            if KismetSystemLibrary.IsValid(defeated) then defeated:K2_DestroyActor() end
+        else
+            run.PendingDespawnBoss = defeated
+            run.Phase1DespawnTimer = UGCTimerUtility.CreateLuaTimer(despawnDelay, function()
+                run.Phase1DespawnTimer = nil
+                local pending = run.PendingDespawnBoss
+                run.PendingDespawnBoss = nil
+                if KismetSystemLibrary.IsValid(pending) then pending:K2_DestroyActor() end
+            end, false, 'EscapeX.BossPhase1Despawn')
+        end
+        run.BossTransitionTimer = UGCTimerUtility.CreateLuaTimer(duration, function()
+            run.BossTransitionTimer = nil
+            spawnPhase2Boss(service, run, p2Loc, p2Rot)
+        end, false, 'EscapeX.BossPhaseTransition')
+    end, {
+        Class = run.BossPlan.Phase1Class,
+        HealthMax = BossConfig.HealthForPhase('Phase1', run.PlayerCount),
+        MaxSpeed = BossConfig.SpeedForPhase('Phase1'),
+    })
+    if not actor then
+        run.BossState = 'SpawnFailed'
+        run.Error = reason
+        ugcprint('[ZombieDefense] ERROR: failed to spawn Phase 1 boss: ' .. tostring(reason))
+        return
+    end
+    -- 启用一阶段 Boss 战斗模式并注入操场安全包围盒（屏蔽教室巡逻/箭头/气泡并启动三技能驱动）。
+    local playgroundBounds = run.PlaygroundSpec and run.PlaygroundSpec.Bounds or nil
+    actor.BossPlaygroundBounds = playgroundBounds
+    if type(actor.EnableBossPhase1Mode) == 'function' then
+        actor:EnableBossPhase1Mode(playgroundBounds)
+    else
+        ugcprint('[ZombieDefense] ERROR: Phase 1 boss missing EnableBossPhase1Mode method')
+    end
+    run.Boss = actor
+    run.BossPhase = 1
+    run.BossState = 'Phase1Active'
+    -- 紧跟进门语音 VO040，排队播报西服班主任登场台词 VO041。
+    VoiceOver.PlayAll(context, 'VO041', {Queue = true})
 end
 
 function Service:Start(encounterId, instanceId, playerCount, now)
@@ -224,6 +390,7 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     if barricade then barricade.Assault = assault end
     self.Runs[encounterId] = {Session = session, Plans = plans, Deaths = {}, Actors = {},
         Cursor = 0, Error = nil, StartPoint = start, Deferred = {}, RetryAt = 0,
+        PlayerCount = playerCount,
         Barricade = barricade, BoardAttack = boardAttack, Vaults = vaults, Targeting = targeting,
         BossPlan = bossPlan, PlaygroundSpec = bossPlan and bossPlan.PlaygroundSpec or nil}
     publishBoardInteraction(barricade, true)
@@ -467,23 +634,15 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         publishBoardInteraction(run.Barricade, false)
         for _, actor in pairs(run.Actors) do Engine.Release(actor) end
         if state == 'Succeeded' then
-            clearExitWindowBoards(self, encounterId, run)
-            setDefenseExitGate(self, encounterId, false)
-            if not run.ExitOpenVOPlayed then
-                run.ExitOpenVOPlayed = true
-                -- 守点成功、北侧出口开放时全队播报反击台词。
-                VoiceOver.PlayAll(self.Context, 'VO039')
-            end
-            if run.BossPlan and run.PlaygroundSpec then
-                if not run.BossState then
-                    run.BossState = 'WaitingPlayground'
-                    run.PlaygroundProgress = {InsideCount = 0, TotalCount = 0}
-                    GroundRoute.RefreshAll(self.Context, true)
-                end
-            else
-                spawnBoss(self.Context, run)
+            openPlaygroundExit(self, encounterId, run, false)
+            if not (run.BossPlan and run.PlaygroundSpec) then
+                spawnBoss(self, run)
             end
         else
+            if run.BossState == 'WaitingPlayground' then
+                run.BossState = 'Cancelled'
+                GroundRoute.RefreshAll(self.Context, true)
+            end
             if not run.FailedVOPlayed then
                 run.FailedVOPlayed = true
                 -- 守点失败结算时全队播报重新开始提示。
@@ -503,8 +662,9 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         run.FlamethrowerUnlocked = true
         local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
         Equipment.Unlock(self.Context, encounterId, run, self.Catalog.FlamethrowerReward)
-        -- 充能完成并解锁火焰喷射器领取时全队播报。
+        -- 充能完成并解锁火焰喷射器领取时全队播报；同时直接开放出口并引导前往操场，不再要求清完最后一波小怪。
         VoiceOver.PlayAll(self.Context, 'VO038')
+        openPlaygroundExit(self, encounterId, run, true)
     end
     local requests, spawnError = session:ClaimSpawns(now)
     if not requests then
@@ -528,11 +688,12 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         run.Deferred = deferred
         run.RetryAt = now + self.Catalog.SpawnRetrySeconds
     end
-    publishBoardInteraction(run.Barricade, true)
+    local blockedExit = run.ExitOpened and self.Catalog.DefenseExitGate and self.Catalog.DefenseExitGate.WindowName or nil
+    publishBoardInteraction(run.Barricade, true, blockedExit)
     return self:Snapshot(encounterId)
 end
 
--- 守点完成后持续检测在线存活参战玩家是否全部进入操场；全员到齐后封锁入口空气墙并刷 Boss。
+-- 守点最后一波开放出口后持续检测在线存活参战玩家是否全部进入操场；全员到齐后清理残留小怪、封锁入口并刷 Boss。
 function Service:StepPlaygroundBoss(encounterId, entries, waitingRevive)
     self:_check()
     local run = self.Runs[encounterId]
@@ -546,13 +707,25 @@ function Service:StepPlaygroundBoss(encounterId, entries, waitingRevive)
         TotalCount = evaluation.TotalCount,
     }
     if evaluation.Ready then
+        -- 若在最后一波尚未清完小怪时全员已进入操场，则立即收束守点波次并清理残留普通怪，避免门外残留影响 Boss 战。
+        if run.Session:Snapshot().State == 'Fighting' then
+            stopWindowCombat(run)
+            publishBoardInteraction(run.Barricade, false)
+            for id, actor in pairs(run.Actors) do
+                Engine.Release(actor)
+                if KismetSystemLibrary.IsValid(actor) then actor:K2_DestroyActor() end
+                run.Actors[id] = nil
+            end
+            run.Deferred = {}
+            run.Session:CompleteEarly(KismetSystemLibrary.GetGameTimeInSeconds(self.Context))
+        end
         setPlaygroundBossGate(self, encounterId, true)
         if not run.PlaygroundGateVOPlayed then
             run.PlaygroundGateVOPlayed = true
             -- 全员进入操场触发封门与 Boss 刷新时全队播报。
             VoiceOver.PlayAll(self.Context, 'VO040')
         end
-        spawnBoss(self.Context, run)
+        spawnBoss(self, run)
         GroundRoute.RefreshAll(self.Context, true)
     end
     return self:Snapshot(encounterId), run.Error
@@ -598,6 +771,12 @@ function Service:InstallBoard(encounterId, pointId, playerKey, requestedActor)
     if not barricade then return false, 'NO_WINDOWS_IN_ENCOUNTER' end
     local window = barricade.ById[pointId]
     if not window or (requestedActor and requestedActor ~= window.Actor) then return false, 'UNKNOWN_WINDOW' end
+    local run = self.Runs[encounterId]
+    local exitGate = self.Catalog.DefenseExitGate
+    if run and run.ExitOpened and exitGate and exitGate.WindowName
+        and KismetSystemLibrary.GetObjectName(window.Actor) == exitGate.WindowName then
+        return false, 'EXIT_WINDOW_OPEN'
+    end
     local pawn = Engine.InstallEligible(self.Context, playerKey, window.Actor, barricade:Range(pointId))
     if not pawn then return false, 'INSTALLER_INELIGIBLE' end
     local shop = UGCGameSystem.UGCRequire('Script.utils.HospitalShopService')
@@ -735,6 +914,12 @@ function Service:ReportError(encounterId, code)
     return true
 end
 
+-- 供二阶段「腐蚀毒雨」投射物在服务端命中落点时调用，委托至 DefenseBossSummon 统一管理名额与锁敌。
+function Service.TrySpawnBossSummon(context, impactLocation)
+    local service = context and active[context]
+    return BossSummon.SpawnAtImpact(service, impactLocation)
+end
+
 function Service:Shutdown(resetForGM)
     if self.Closed then return end
     self.Closed = true
@@ -744,6 +929,8 @@ function Service:Shutdown(resetForGM)
             setDefenseExitGate(self, encounterId, false)
             setPlaygroundBossGate(self, encounterId, false)
         end
+        cancelBossTransition(run)
+        clearBossSummons(run)
         stopWindowCombat(run)
         for _, actor in pairs(run.Actors) do
             Engine.Release(actor)
