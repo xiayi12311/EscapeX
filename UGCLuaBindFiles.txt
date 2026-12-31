@@ -182,6 +182,7 @@ Script/UI/Revive/WBP_PlayerReviveChoice.lua
 Script/UI/Shop/WBP_DisplayCommodity.lua
 Script/UI/WBP_BlackBoard.lua
 Script/UI/WBP_ClassroomSearchHUD.lua
+Script/UI/ZombieSurvival/WBP_ZS_DeviceCharge.lua
 Script/UI/ZombieSurvival/WBP_ZS_StatusHUD.lua
 Script/utils/AutoPickGuard.lua
 Script/utils/gm.lua
