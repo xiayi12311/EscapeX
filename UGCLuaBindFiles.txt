@@ -11,6 +11,7 @@ Script/Blueprint/AI_PatientMonster/WBP_HospitalPropBarItem.lua
 Script/Blueprint/Backpack/BP_UGCBackpack.lua
 Script/Blueprint/Ending/BP_SchoolEndingGate.lua
 Script/Blueprint/Ending/BP_SchoolGroupPhotoStage.lua
+Script/Blueprint/Flashlight/BP_FlashlightComponent.lua
 Script/Blueprint/Prefabs/AI/BP_HTRouteGroup.lua
 Script/Blueprint/Prefabs/AI/BP_HTWaypoint.lua
 Script/Blueprint/Prefabs/Gameplay/AirWall_Variable.lua
@@ -65,6 +66,17 @@ Script/Blueprint/ZombieSurvival/Points/BP_ZS_BoardVisual.lua
 Script/Blueprint/ZombieSurvival/Points/BP_ZS_ShopPoint.lua
 Script/Blueprint/ZombieSurvival/Points/BP_ZS_StartPoint.lua
 Script/Blueprint/ZombieSurvival/Points/BP_ZS_WindowPoint.lua
+Script/Common/Flashlight/Aim.lua
+Script/Common/Flashlight/Beam.lua
+Script/Common/Flashlight/Controller.lua
+Script/Common/Flashlight/DistanceBands.lua
+Script/Common/Flashlight/Performance.lua
+Script/Common/Flashlight/ScreenMask.lua
+Script/Common/Flashlight/SurfaceGeometry.lua
+Script/Common/Flashlight/SurfaceParts.lua
+Script/Common/Flashlight/SurfaceProjection.lua
+Script/Common/Flashlight/SurfaceRegions.lua
+Script/Common/Flashlight/TestFog.lua
 Script/Common/TestAutoRevive.lua
 Script/Common/ue_enum_custom.lua
 Script/GameAttribute/game_attribute_type.lua
@@ -95,6 +107,9 @@ Script/Gameplay/Ending/EndingConfig.lua
 Script/Gameplay/Ending/EndingEnvironment.lua
 Script/Gameplay/Ending/EndingService.lua
 Script/Gameplay/FirstPerson.lua
+Script/Gameplay/Flashlight/FlashlightModels.lua
+Script/Gameplay/Flashlight/FlashlightRuntime.lua
+Script/Gameplay/Flashlight/SurfaceSampler.lua
 Script/Gameplay/Guide/GuideHighlightConfig.lua
 Script/Gameplay/Guide/GuideHighlightView.lua
 Script/Gameplay/Gym/Class2Gym.lua
@@ -180,6 +195,7 @@ Script/UI/Ending/WBP_SchoolFullscreenFlash.lua
 Script/UI/Ending/WBP_SchoolGroupPhoto.lua
 Script/UI/EnemyArrow/BP_EnemyArrowComponent.lua
 Script/UI/EnemyArrow/WBP_HTEnemyArrow.lua
+Script/UI/Flashlight/EscapeFlashlightLab.lua
 Script/UI/GlobalHUD/HUD.lua
 Script/UI/GlobalHUD/WBP_GlobalGameHUD.lua
 Script/UI/Hospital/HospitalShopData.lua

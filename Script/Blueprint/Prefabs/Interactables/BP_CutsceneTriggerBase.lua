@@ -17,7 +17,24 @@ local function NewCutsceneTriggerClass()
         return o ~= nil and KismetSystemLibrary.IsValid(o)
     end
 
+    -- 仅记录当前客户端实际开始切镜的触发器，预加载不占用镜头。多个触发器可重叠。
+    function Trigger:SetCameraCutActive(bActive)
+        if UGCGameSystem.IsServer() then return end
+        if bActive then
+            local pc = UGCGameSystem.GetLocalPlayerController()
+            if not valid(pc) then return end
+            pc.EscapeXCameraCuts = pc.EscapeXCameraCuts or {}
+            pc.EscapeXCameraCuts[self] = true
+            self.CutsceneViewOwner = pc
+        else
+            local pc = self.CutsceneViewOwner
+            if valid(pc) and pc.EscapeXCameraCuts then pc.EscapeXCameraCuts[self] = nil end
+            self.CutsceneViewOwner = nil
+        end
+    end
+
     local function releaseCutscene(self)
+        self:SetCameraCutActive(false)
         self.CutscenePrepareGeneration = (self.CutscenePrepareGeneration or 0) + 1
         self.CutscenePreloadPending = false
         if valid(self.CutscenePlayer) then
@@ -142,6 +159,7 @@ local function NewCutsceneTriggerClass()
     end
 
     function Trigger:OnCutsceneFinished()
+        self:SetCameraCutActive(false)
         self.CutscenePlayer = nil
         if valid(self.CutsceneActor) then self.CutsceneActor:K2_DestroyActor() end
         self.CutsceneActor = nil
@@ -279,10 +297,15 @@ local function NewCutsceneTriggerClass()
         local generation = self.CutscenePrepareGeneration
         player.OnFinished:Add(self.OnCutsceneFinished, self)
         self.CutscenePlaybackPending = true
+        self:SetCameraCutActive(true)
         self:BeginCutscenePlayback(function()
             if not valid(self) or self.CutscenePlayer ~= player
                 or self.CutscenePrepareGeneration ~= generation
-                or not self.CutscenePlaybackPending or not valid(player) then return end
+                or not self.CutscenePlaybackPending then return end
+            if not valid(player) then
+                releaseCutscene(self)
+                return
+            end
             self.CutscenePlaybackPending = false
             self.CutscenePlaybackStarted = true
             player:Play()

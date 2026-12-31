@@ -125,7 +125,7 @@ function PlayerController:GetAvailableServerRPCs()
         'RPC_Server_SelectHospitalWeapon', 'RPC_Server_SelectHospitalItem',
         'RPC_Server_EquipBackpackSlot', 'RPC_Server_PutItemToPropBarSlot',
         'RPC_Server_UnEquipBackpackSlot', 'RPC_Server_DropBackpackItem',
-        'ServerRPC_StartSequenceFreeze', 'ServerRPC_StartSequenceRestore',
+        'ServerRPC_StartSequenceFreeze', 'ServerRPC_StartSequenceRestore', 'RPC_Server_FlashlightBeam',
         'ServerRequestPushPull', 'ServerSetPushPullIntent', 'ServerReleasePushPull',
         'ClientPushPullRejected', 'ServerRequestZombieStart', 'ClientZombieStartResult',
         'ServerOpenDefenseShop', 'ClientOpenDefenseShop', 'ClientDefenseShopDenied', 'RPC_Server_RequestHospitalShopState',
@@ -387,6 +387,16 @@ function PlayerController:ServerCancelDeskSearch(desk, sequence)
     if sequence~=self.DeskHoldSequence or desk~=self.DeskHoldActor then return end
     self.DeskHoldActor=nil
     DeskSearch.CancelPlayer(UGCGameSystem.GetGameMode(),self,'PLAYER_CANCELLED')
+end
+
+-- C2S 仅同步本人可见光束的开关。目标角色由服务端从请求者取得。
+function PlayerController:RPC_Server_FlashlightBeam(bOn, senderPawn)
+    if not UGCGameSystem.IsServer() then return end
+    if type(bOn) ~= 'boolean' then return end
+    local pawn = UGCGameSystem.GetPlayerPawnByPlayerController(self)
+    -- 拒绝旧角色延迟到达的请求，客户端不能指定其他人作为目标。
+    if pawn ~= senderPawn or not pawn or not UE.IsValid(pawn) then return end
+    pawn.bFlashlightBeamOn = bOn and UGCGenericCharacterSystem.IsAlive(pawn)
 end
 
 function PlayerController:ServerRPC_StartSequenceFreeze()

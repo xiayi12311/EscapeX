@@ -1,13 +1,14 @@
 ---@class UGCPlayerPawn_C:BP_UGCPlayerPawn_C
+---@field Flashlight BP_FlashlightComponent_C
 ---@field CurrentPropMesh UStaticMeshComponent
 ---@field DefaultSceneRoot1 USceneComponent
 --Edit Below--
+local UGCPlayerPawn = {EscapeXGMFlight = false, bFlashlightBeamOn = false}
 local Flight = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMFlight')
 local InventoryConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryConfig')
 local WeaponDamage = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.SchoolWeaponDamage')
 local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local SfxMonitor = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxMonitor')
-local UGCPlayerPawn = {EscapeXGMFlight = false}
 local WaterSplashEffect = '/Game/Arts_Effect/ParticleSystems/Share/P_Water_down_01.P_Water_down_01'
 local WaterSplashMinFallSpeed = 120
 local waterSplash
@@ -122,12 +123,6 @@ function UGCPlayerPawn:ReceiveEndPlay(Reason)
 end
 
 --[[
-function UGCPlayerPawn:ReceiveTick(DeltaTime)
-    UGCPlayerPawn.SuperClass.ReceiveTick(self, DeltaTime)
-end
---]]
-
---[[
 function UGCPlayerPawn:ReceiveEndPlay()
     UGCPlayerPawn.SuperClass.ReceiveEndPlay(self) 
 end
@@ -140,7 +135,15 @@ end
 --]]
 
 function UGCPlayerPawn:GetReplicatedProperties()
-    return {"__SubObjectRepList", "Lazy"}, 'EscapeXGMFlight'
+    return {"__SubObjectRepList", "Lazy"}, 'EscapeXGMFlight', 'bFlashlightBeamOn'
+end
+
+-- 新进入可见范围时组件会直接读当前值，关闭通知同时清理已显示的远端光束。
+function UGCPlayerPawn:OnRep_bFlashlightBeamOn()
+    if UGCGameSystem.IsServer() then return end
+    if not self.bFlashlightBeamOn and self.Flashlight and UE.IsValid(self.Flashlight) then
+        self.Flashlight:ClearRemoteBeam()
+    end
 end
 
 function UGCPlayerPawn:OnRep_EscapeXGMFlight()
