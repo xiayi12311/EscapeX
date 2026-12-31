@@ -5,6 +5,7 @@ local WeaponDamage = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.Sch
 local TestRevive = UGCGameSystem.UGCRequire("Script.Common.TestAutoRevive")
 local PaidRevive = UGCGameSystem.UGCRequire("Script.Gameplay.Revive.PaidRevive")
 local ReviveInventory = UGCGameSystem.UGCRequire("Script.Gameplay.Revive.ReviveInventoryKeeper")
+local BgmService = UGCGameSystem.UGCRequire("Script.Gameplay.BGM.BgmService")
 local DeskSearch = UGCGameSystem.UGCRequire("Script.Gameplay.Desk.DeskSearchService")
 local PushPull = UGCGameSystem.UGCRequire("Script.Gameplay.PushPull.PushPullService")
 local Capture = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CaptureService")
@@ -122,6 +123,8 @@ end
 -- 成功抓取只触发一次教室洗牌和全队进度扣减。
 function UGCGameMode:OnPlayerCaptured(PlayerKey, CaptureSessionId)
     assert(self:HasAuthority(), 'capture progress penalty is server-only')
+    -- 被抓的玩家立即停掉个人逃跑音乐；队友仍在追逐时不受影响。
+    BgmService.ServerStopChaseForPlayer(PlayerKey, 'captured')
     PushPull.CancelPlayer(self, PlayerKey, 'PLAYER_BUSY')
     local ok, reason = DeskSearch.ApplyCapturePenalty(self)
     if not ok then
@@ -145,6 +148,7 @@ end
 function UGCGameMode:UGC_PlayerKilledEvent(Killer, VictimPlayer, VictimPawn, DamageType)
     if not self:HasAuthority() then return end
     local victimKey = TestRevive.playerKey(VictimPlayer, VictimPawn)
+    BgmService.ServerStopChaseForPlayer(victimKey, 'dead')
     ReviveInventory.CaptureOnDeath(self, victimKey, VictimPlayer, VictimPawn)
     local offered = PaidRevive.Offer(self, victimKey, VictimPlayer, VictimPawn)
     UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnKilled(self, victimKey)

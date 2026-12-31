@@ -7,6 +7,7 @@
 --Edit Below--
 local Base = require('Script.Blueprint.Prefabs.Interactables.BP_CutsceneTriggerBase')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
 local TeacherShowTrigger = Base.NewClass()
 
 local function valid(o)
@@ -128,6 +129,8 @@ function TeacherShowTrigger:BeginCutscenePlayback(startPlayback)
     end
     self.ShowCameraController = pc
     self.ShowOriginalViewTarget = pc:GetViewTarget()
+    -- 班主任贴窗过场前短暂压停走廊音乐，释放后再从原位置续播。
+    BgmService.SetLobbyPaused(pc, true)
     camera:K2_SetActorLocationAndRotation(
         self.ShowCameraEntryLocation, self.ShowCameraEntryRotation, false, {}, true)
     -- VTBlend_Cubic = 1; lock the outgoing POV while approaching the first frame.
@@ -165,6 +168,7 @@ function TeacherShowTrigger:OnCutsceneReleased()
     self.ShowOriginalViewTarget = nil
     if valid(pc) then
         VoiceOver.ClearSequenceSubtitlesLocal(pc)
+        BgmService.SetLobbyPaused(pc, false)
     end
     -- Sequence restores its pre-Play target (the cinematic camera); restore gameplay after it.
     if valid(pc) and valid(original) then

@@ -5,6 +5,7 @@ local HUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local Teacher = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTCommon')
 local Desk = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
 local Class2Gym = {}
 
 -- 体育馆探索的优先级为 30，使第一个到达入口的玩家切换到探索提示。
@@ -199,6 +200,8 @@ function Class2Gym.Pass(key)
     if not run or not Teacher.valid(gs) or not gs:HasAuthority() or gs.Class2GymProgress.Phase~='Chasing'
         or run.Passed[key] then return false end
     run.Passed[key] = true
+    -- 每个玩家到达安全点后立即停掉自己的逃跑音乐，不等队友结束整段追逐。
+    BgmService.ServerStopChaseForPlayer(key, 'safe')
     update(gm,gs,run)
     return true
 end
@@ -208,6 +211,9 @@ function Class2Gym.SetEliminated(gm,key,eliminated)
     if type(key)~='number' or key<0 then return end
     gm.Class2GymEliminated = gm.Class2GymEliminated or {}
     gm.Class2GymEliminated[key] = eliminated and true or nil
+    if eliminated then
+        BgmService.ServerStopChaseForPlayer(key, 'eliminated')
+    end
 end
 
 return Class2Gym

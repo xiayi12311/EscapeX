@@ -3,6 +3,7 @@
 local M = {}
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local VoiceOverConfig = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverConfig')
+local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
 local GroundRouteView = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteView')
 
 local DEFAULT_RELATIVE_PATH = 'Asset/Sequences/LS_Start.LS_Start'
@@ -190,6 +191,8 @@ function M.OnFinished(controller)
         GroundRouteView.Refresh(controller)
         -- 排队接续播报苏醒台词 VO004，避免在 LS_Start 裁剪至 10.123s 时掐断正在收尾的 VO003 广播。
         VoiceOver.PlayLocal(controller, 'VO004', 0, {Queue = true})
+        -- 广播结束后才进入走廊/教室 BGM，避免压住开场铃声与广播。
+        BgmService.NotifyOpeningFinished(controller)
     end
 end
 

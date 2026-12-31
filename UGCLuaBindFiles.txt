@@ -68,6 +68,8 @@ Script/Common/ue_enum_custom.lua
 Script/GameAttribute/game_attribute_type.lua
 Script/gamemode/Action_PlayerLeave.lua
 Script/gamemode/Action_SendEvent.lua
+Script/Gameplay/BGM/BgmConfig.lua
+Script/Gameplay/BGM/BgmService.lua
 Script/Gameplay/Capture/CaptureCamera.lua
 Script/Gameplay/Capture/CaptureConfig.lua
 Script/Gameplay/Capture/CaptureManager.lua

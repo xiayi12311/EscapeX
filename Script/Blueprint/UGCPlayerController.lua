@@ -38,6 +38,7 @@ local PaidReviveView = UGCGameSystem.UGCRequire('Script.Gameplay.Revive.PaidRevi
 local GroundRouteView = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteView')
 local GuideHighlightView = UGCGameSystem.UGCRequire('Script.Gameplay.Guide.GuideHighlightView')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
 local PlayerController={GroundGuidePoints={}}
 
 -- 注册同步给本地客户端的地面引导折线点，断线重连后可自动恢复当前路径。
@@ -66,6 +67,7 @@ function PlayerController:ReceiveBeginPlay()
     ZombieWaveHUD.Begin(self)
     GroundRouteView.Begin(self)
     GuideHighlightView.Begin(self)
+    BgmService.Begin(self)
     PushPullPresentation.Monitor()
     OpeningGuide.Play(self, StartSequence.PlayLocal)
     ClassroomHUD.Begin(self)
@@ -86,6 +88,7 @@ function PlayerController:ReceiveEndPlay(reason)
     ZombieWaveHUD.End(self)
     GroundRouteView.End(self)
     GuideHighlightView.End(self)
+    BgmService.End(self)
     ClassroomHUD.End(self)
     Class2Gym.ClearLocal(self)
     GymChase.ClearLocal(self)
@@ -121,7 +124,7 @@ function PlayerController:GetAvailableServerRPCs()
         'ServerRequestZombieBoard', 'ServerCompleteZombieBoard', 'ServerCancelZombieBoard', 'ClientZombieBoardResult',
         'ServerRequestZombieReward', 'ClientZombieRewardResult',
         'ServerRequestBossBreakShot', 'ServerPaidReviveChoose', 'ClientPaidReviveState', 'ClientPaidReviveBuy',
-        'ClientPlayVoiceOver'
+        'ClientPlayVoiceOver', 'ClientBgmChaseStopped'
 end
 
 -- 将本控制器的死亡选择交给服务器；客户端不能指定其他玩家。
@@ -139,6 +142,11 @@ end
 -- 打开官方支付确认；不会从客户端返回支付成功。
 function PlayerController:ClientPaidReviveBuy(sessionId, productId, price, buyAttempt)
     PaidReviveView.Buy(self, sessionId, productId, price, buyAttempt)
+end
+
+-- 接收服务端针对本玩家的逃跑结束通知，只影响当前客户端的追击音乐。
+function PlayerController:ClientBgmChaseStopped(reason)
+    BgmService.NotifyChaseStopped(self, reason)
 end
 
 function PlayerController:RPC_Server_SelectHospitalWeapon(itemType,itemId,instanceId)
