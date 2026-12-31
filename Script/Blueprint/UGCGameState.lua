@@ -8,6 +8,7 @@ local Class2Gym = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local GymChase = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymChase')
 local DefenseCatalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
+local EndingClient = UGCGameSystem.UGCRequire('Script.Gameplay.Ending.EndingClient')
 local UGCGameState = {
     ClassAirWallsRemoved = false,
     DefenseGateClosed = false,
@@ -17,10 +18,18 @@ local UGCGameState = {
     GymExplorationState = GymStage.State.Idle,
     Class2GymProgress = {Phase='Idle'},
     GymChaseProgress = {Phase='Idle'},
+    EndingState = {Phase='Idle'},
 }
 
 function UGCGameState:GetReplicatedProperties()
-    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState', 'Class2GymProgress', 'GymChaseProgress', 'DefenseGateClosed', 'DefenseExitGateClosed', 'PlaygroundBossGateClosed'
+    return 'ClassAirWallsRemoved', 'ClassroomSearchProgress', 'GymExplorationState', 'Class2GymProgress', 'GymChaseProgress', 'DefenseGateClosed', 'DefenseExitGateClosed', 'PlaygroundBossGateClosed', 'EndingState'
+end
+
+-- 将服务端同步的校门结局状态转发至本地客户端控制器，专用服务器仅保存权威字段。
+function UGCGameState:OnRep_EndingState()
+    if not KismetSystemLibrary.IsDedicatedServer(self) then
+        EndingClient.RefreshFromGameState(UGCGameSystem.GetLocalPlayerController(), self)
+    end
 end
 
 -- 状态复制时同步本地玩家的体育馆阶段和已加载的世界终点标记。

@@ -344,6 +344,19 @@ function HUD.Begin(pc)
     end)
 end
 
+-- 返回指定本地控制器已挂载的全局 HUD 根控件实例，未就绪时返回 nil。
+function HUD.GetWidget(pc)
+    local view = pc and views[pc] or nil
+    return (view and valid(view.widget)) and view.widget or nil
+end
+
+-- 返回全局 HUD 中按名称缓存的子控件引用（如 PanelLayout / GoldPanel），用于过场精细抑制。
+function HUD.GetSubWidget(pc, name)
+    local view = pc and views[pc] or nil
+    local ctrl = view and view.controls and view.controls[name] or nil
+    return valid(ctrl) and ctrl or nil
+end
+
 -- 清理本地会话以及尚未完成的动效和回调所有权。
 function HUD.End(pc)
     local view=views[pc]

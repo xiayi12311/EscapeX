@@ -42,6 +42,8 @@ local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
 local SfxConfig = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxConfig')
 local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local SfxMonitor = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxMonitor')
+local EndingClient = UGCGameSystem.UGCRequire('Script.Gameplay.Ending.EndingClient')
+local EndingService = UGCGameSystem.UGCRequire('Script.Gameplay.Ending.EndingService')
 local PlayerController={GroundGuidePoints={}}
 
 -- 注册同步给本地客户端的地面引导折线点，断线重连后可自动恢复当前路径。
@@ -78,9 +80,11 @@ function PlayerController:ReceiveBeginPlay()
     GymStage.RefreshHUD(self, UGCGameSystem.GetGameState())
     Class2Gym.RefreshLocal(self, UGCGameSystem.GetGameState())
     GymChase.RefreshLocal(self, UGCGameSystem.GetGameState())
+    EndingClient.RefreshFromGameState(self, UGCGameSystem.GetGameState())
 end
 
 function PlayerController:ReceiveEndPlay(reason)
+    EndingClient.End(self)
     PaidReviveView.Close(self)
     InventoryHUD.End(self)
     InventoryWeapons.CancelSwitch(self)
@@ -130,7 +134,9 @@ function PlayerController:GetAvailableServerRPCs()
         'ServerRequestZombieBoard', 'ServerCompleteZombieBoard', 'ServerCancelZombieBoard', 'ClientZombieBoardResult',
         'ServerRequestZombieReward', 'ClientZombieRewardResult',
         'ServerRequestBossBreakShot', 'ServerPaidReviveChoose', 'ClientPaidReviveState', 'ClientPaidReviveBuy',
-        'ClientPlayVoiceOver', 'ClientBgmChaseStopped', 'ClientPlaySfx', 'ClientStopSfx'
+        'ClientPlayVoiceOver', 'ClientBgmChaseStopped', 'ClientPlaySfx', 'ClientStopSfx',
+        'ServerEndingSelectPhotoPose', 'ClientEndingStartGroupPhoto', 'ClientEndingGroupPhotoPose',
+        'ClientEndingEndGroupPhoto', 'ClientEndingShowSettlement'
 end
 
 -- 将本控制器的死亡选择交给服务器；客户端不能指定其他玩家。
@@ -564,6 +570,45 @@ function PlayerController:UGC_PlayerReconnectedEvent(IsRecovered)
                 .OnLogin(UGCGameSystem.GetGameMode(), key)
         end
     end
+end
+
+-- 接收客户端提交的校门合影动作选择并由服务端校验后广播全员。
+function PlayerController:ServerEndingSelectPhotoPose(token, poseId)
+    if not self:HasAuthority() then return end
+    EndingService.SelectPose(UGCGameSystem.GetGameMode(), self, token, poseId)
+end
+
+-- 接收服务端校门合影开拍通知，仅本地控制器响应。
+function PlayerController:ClientEndingStartGroupPhoto(photo)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        EndingClient.StartGroupPhoto(self, photo)
+    end
+end
+
+-- 接收服务端广播的队友合影动作，仅本地控制器响应。
+function PlayerController:ClientEndingGroupPhotoPose(token, playerKey, poseId)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        EndingClient.OnGroupPhotoPose(self, token, playerKey, poseId)
+    end
+end
+
+-- 接收服务端校门合影结束通知，保留合照并衔接结算界面。
+function PlayerController:ClientEndingEndGroupPhoto(token, keepPicture)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        EndingClient.EndGroupPhoto(self, token, keepPicture)
+    end
+end
+
+-- 接收服务端通关结算快照并打开学校通关结算界面。
+function PlayerController:ClientEndingShowSettlement(snapshot)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        EndingClient.ShowSettlement(self, snapshot)
+    end
+end
+
+-- 校门合影期间启用定向移动事件以支持玩家镜头前微调站位。
+function PlayerController:UGCMoveEvent(Axis)
+    EndingClient.HandleMoveEvent(self, Axis)
 end
 
 return PlayerController

@@ -146,6 +146,22 @@ function HUD.Begin(pc)
     ugcprint('[SchoolInventory] Backpack button bound')
 end
 
+-- 返回本地快捷道具栏控件实例，供过场与合影阶段统一添加高级隐藏层。
+function HUD.GetBarWidget(pc)
+    local c = session
+    if not c or (pc and c.pc ~= pc) then return nil end
+    return valid(c.bar) and c.bar or nil
+end
+
+-- 若背包面板当前处于打开状态则立即收起，避免遮挡结局过场或合照界面。
+function HUD.CloseIfOpen(pc)
+    local c = session
+    if not c or (pc and c.pc ~= pc) then return end
+    if valid(c.panel) and c.panel:IsVisible() and c.panel.Close then
+        c.panel:Close()
+    end
+end
+
 -- 停止本地会话的扫描和事件，归还原生隐藏层并移除自定义控件。
 function HUD.End(pc)
     local c = session

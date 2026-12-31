@@ -13,6 +13,7 @@ local Class2Gym = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local FirstPerson = UGCGameSystem.UGCRequire("Script.Gameplay.FirstPerson")
 local GroundRoute = UGCGameSystem.UGCRequire("Script.Gameplay.Route.GroundRouteService")
 local Sfx = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxService")
+local EndingService = UGCGameSystem.UGCRequire("Script.Gameplay.Ending.EndingService")
 
 local function defenseService(gameMode)
     if gameMode.ZombieDefenseService then return gameMode.ZombieDefenseService end
@@ -61,6 +62,7 @@ function UGCGameMode:ReceiveBeginPlay()
 end
 
 function UGCGameMode:ReceiveEndPlay(Reason)
+    EndingService.Shutdown(self)
     GroundRoute.Shutdown(self)
     ReviveInventory.Shutdown(self)
     PaidRevive.Shutdown(self)
@@ -85,6 +87,7 @@ function UGCGameMode:UGC_PlayerLoginEvent(PlayerController)
             UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTestDriver').OnLogin(self, key)
         end
         GroundRoute.RefreshAll(self, false)
+        EndingService.OnPlayerLogin(self, PlayerController)
     end
 end
 

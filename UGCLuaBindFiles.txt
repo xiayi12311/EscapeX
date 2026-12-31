@@ -9,6 +9,8 @@ Script/AI/HeadTeacher/HTFootsteps.lua
 Script/Blueprint/AI_PatientMonster/WBP_HospitalPropBar.lua
 Script/Blueprint/AI_PatientMonster/WBP_HospitalPropBarItem.lua
 Script/Blueprint/Backpack/BP_UGCBackpack.lua
+Script/Blueprint/Ending/BP_SchoolEndingGate.lua
+Script/Blueprint/Ending/BP_SchoolGroupPhotoStage.lua
 Script/Blueprint/Prefabs/AI/BP_HTRouteGroup.lua
 Script/Blueprint/Prefabs/AI/BP_HTWaypoint.lua
 Script/Blueprint/Prefabs/Gameplay/AirWall_Variable.lua
@@ -88,6 +90,10 @@ Script/Gameplay/Desk/DeskRewardToast.lua
 Script/Gameplay/Desk/DeskSearchManager.lua
 Script/Gameplay/Desk/DeskSearchService.lua
 Script/Gameplay/Desk/DeskTeacherSpawner.lua
+Script/Gameplay/Ending/EndingClient.lua
+Script/Gameplay/Ending/EndingConfig.lua
+Script/Gameplay/Ending/EndingEnvironment.lua
+Script/Gameplay/Ending/EndingService.lua
 Script/Gameplay/FirstPerson.lua
 Script/Gameplay/Guide/GuideHighlightConfig.lua
 Script/Gameplay/Guide/GuideHighlightView.lua
@@ -168,6 +174,10 @@ Script/UI/Backpack/BackpackDropRules.lua
 Script/UI/Backpack/BackpackPanelDrag.lua
 Script/UI/Backpack/WBP_BackPackCell.lua
 Script/UI/Backpack/WBP_BackPackPanel.lua
+Script/UI/Ending/WBP_SchoolEndingPlayerRow.lua
+Script/UI/Ending/WBP_SchoolEndingSettlement.lua
+Script/UI/Ending/WBP_SchoolFullscreenFlash.lua
+Script/UI/Ending/WBP_SchoolGroupPhoto.lua
 Script/UI/EnemyArrow/BP_EnemyArrowComponent.lua
 Script/UI/EnemyArrow/WBP_HTEnemyArrow.lua
 Script/UI/GlobalHUD/HUD.lua

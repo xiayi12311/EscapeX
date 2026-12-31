@@ -254,6 +254,8 @@ local function spawnPhase2Boss(service, run, spawnLocation, spawnRotation)
         clearBossSummons(run)
         publishBossHUDState(run, '变异班主任已击败', 'BossDefeated', 'Defeated')
         Sfx.PlayAll(context, 'S_Vanish')
+        -- 班主任彻底击败后立刻切入全员校门结局流程（LS → 校门合照 → 通关结算）。
+        UGCGameSystem.UGCRequire('Script.Gameplay.Ending.EndingService').Trigger(context, 'BossDefeated')
     end, {
         Class = run.BossPlan.Phase2Class,
         Location = spawnLocation,

@@ -66,6 +66,15 @@ end
 -- 同步环境循环音：走廊日光灯电流、体育馆空馆回声、户外/操场校园夜风。
 local function updateEnvironmentLoops(pc, state, pawn)
     local gs = UGCGameSystem.GetGameState()
+    -- 校门结局启动后由天亮底噪（S_Day）与 MEnd 接管氛围，立即关闭全部旧阶段环境循环音。
+    local endingActive = valid(gs) and gs.EndingState and gs.EndingState.Phase ~= nil and gs.EndingState.Phase ~= 'Idle'
+    if endingActive then
+        state.electricOn = false
+        Sfx.StopLoop(pc, LOOP_ELECTRIC)
+        Sfx.StopLoop(pc, LOOP_GYM)
+        Sfx.StopLoop(pc, LOOP_WIND)
+        return
+    end
     local gymActive = valid(gs) and gs.GymExplorationState == 1
     local classChase = valid(gs) and gs.Class2GymProgress and gs.Class2GymProgress.Phase == 'Chasing'
     local roofChase = valid(gs) and gs.GymChaseProgress and gs.GymChaseProgress.Phase == 'Active'

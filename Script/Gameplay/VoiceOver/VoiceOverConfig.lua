@@ -381,28 +381,28 @@ Config.Entries = {
         Subtitle = '门开了。',
         EventPath = 'Asset/WwiseEvent/VO045.VO045',
         AudioDuration = 2.928, Duration = 3.428,
-        Audience = 'Local', ShowSubtitle = true, Status = 'Reserved',
+        Audience = 'Local', ShowSubtitle = true, Status = 'Active',
     },
     VO046 = {
         Id = 'VO046', Code = 46, Scene = '校门', Speaker = '广播',
         Subtitle = '下课了。',
         EventPath = 'Asset/WwiseEvent/VO046.VO046',
         AudioDuration = 1.632, Duration = 2.200,
-        Audience = 'All', ShowSubtitle = true, Status = 'Reserved',
+        Audience = 'All', ShowSubtitle = true, Status = 'Active',
     },
     VO047 = {
         Id = 'VO047', Code = 47, Scene = '校门', Speaker = '广播',
         Subtitle = '同学们，回家吧。',
         EventPath = 'Asset/WwiseEvent/VO047.VO047',
         AudioDuration = 1.824, Duration = 2.324,
-        Audience = 'All', ShowSubtitle = true, Status = 'Reserved',
+        Audience = 'All', ShowSubtitle = true, Status = 'Active',
     },
     VO048 = {
         Id = 'VO048', Code = 48, Scene = '校门', Speaker = '女孩',
         Subtitle = '谢谢。',
         EventPath = 'Asset/WwiseEvent/VO048.VO048',
         AudioDuration = 2.400, Duration = 2.900,
-        Audience = 'All', ShowSubtitle = true, Status = 'Reserved',
+        Audience = 'All', ShowSubtitle = true, Status = 'Active',
     },
 }
 

@@ -319,6 +319,15 @@ function M.OnExit(gm, key)
     if session then finish(gm, session, 'Closed') end
 end
 
+-- 结局触发时取消指定玩家的付费复活选择，不扣费也不触发旧遭遇判负。
+function M.CancelForEnding(gm, key)
+    local state = gm and gm.PaidReviveState
+    local session = state and state.Sessions[key]
+    if session then
+        finish(gm, session, 'Reset', '')
+    end
+end
+
 -- GM 重置前释放守点会话，不触发被主动重置的旧遭遇判负。
 function M.CancelEncounter(gm, team)
     local state = gm.PaidReviveState

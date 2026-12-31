@@ -223,10 +223,10 @@ Config.Entries = {
     S_Vanish = entry('S_Vanish', '操场', '怪物消散', 'Global', 2.67, 'Active'),
 
     -- 校门（4 条）
-    S_Open = entry('S_Open', '校门', '校门解锁', 'Location', 1.98, 'Reserved'),
-    S_ClassEnd = entry('S_ClassEnd', '校门', '下课铃', 'Global', 3.26, 'Reserved'),
-    S_Day = entry('S_Day', '校门', '天亮', 'Loop', 6.00, 'Reserved'),
-    S_Photo = entry('S_Photo', '校门', '毕业合影', 'Global', 0.26, 'Reserved'),
+    S_Open = entry('S_Open', '校门', '校门解锁', 'Location', 1.98, 'Active'),
+    S_ClassEnd = entry('S_ClassEnd', '校门', '下课铃', 'Global', 3.26, 'Active'),
+    S_Day = entry('S_Day', '校门', '天亮', 'Loop', 6.00, 'Active'),
+    S_Photo = entry('S_Photo', '校门', '毕业合影', 'Global', 0.26, 'Active'),
 
     -- 界面（9 条）
     S_Tap = entry('S_Tap', '界面', '按钮点击', 'Local', 0.09, 'Active', {Cooldown = 0.08}),
@@ -237,7 +237,7 @@ Config.Entries = {
     S_Fail = entry('S_Fail', '界面', '操作失败', 'Local', 0.39, 'Active', {Cooldown = 0.25}),
     S_Save = entry('S_Save', '界面', '队友救场', 'Global', 0.48, 'Active', {Cooldown = 0.50}),
     S_Reset = entry('S_Reset', '界面', '检查点重试', 'Global', 0.48, 'Active', {Cooldown = 0.50}),
-    S_Win = entry('S_Win', '界面', '通关结算', 'Global', 1.42, 'Reserved'),
+    S_Win = entry('S_Win', '界面', '通关结算', 'Global', 1.42, 'Active'),
 }
 
 -- 构建大小写不敏感与去下划线别名索引，支持传 "S_ClassBegin"、"SClassBegin" 或小写形式。

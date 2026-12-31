@@ -11,6 +11,7 @@ function GM:Register(_)
                 {ui.ItemTypeEnum.TextInput, {{'播放配音', 'VO001~VO048'}, {'输入 VO001~VO048 或数字，试听配音与字幕'}}, 'S_PlayVO'},
                 {ui.ItemTypeEnum.TextInput, {{'播放音效', 'S_ClassBegin 或 stop'}, {'输入音效编号试听（含 Native/Reserved），输入 stop 停止全部循环音效'}}, 'S_PlaySFX'},
                 {button, {{'重置守点'}, {'移除守点敌人并恢复为可开战'}}, 'S_ResetDefense'},
+                {button, {{'触发校门结局'}, {'直接播结局LS、校门双开门、全队合照与通关结算'}}, 'S_PlayEnding'},
                 {button, {{'物品、子弹不消耗'}, {'保留使用掉的道具及枪械弹药'}}, 'S_ToggleFreeSupplies'},
                 {button, {{'背包高容量'}, {'仅当前角色有效，关闭后恢复'}}, 'S_ToggleBackpack'},
                 {button, {{'无限商店钱'}, {'购买和刷新免费，且不限购、不限刷新次数'}}, 'S_ToggleShop'},
@@ -167,6 +168,15 @@ function GM:S_ToggleShop(_, controller)
         UGCGameSystem.UGCRequire('Script.utils.HospitalShopService').SendState(controller)
     end
     report(controller, '无限商店钱', enabled, true)
+end
+
+-- GM 一键触发校门结局全链路（LS 过场 → 校门毕业合照 → 通关结算）。
+function GM:S_PlayEnding(_, controller)
+    worldCommand(controller, function(mode)
+        local EndingService = UGCGameSystem.UGCRequire('Script.Gameplay.Ending.EndingService')
+        local ok, reason = EndingService.Trigger(mode, 'GM')
+        return ok and '已触发校门结局流程' or ('触发结局失败：' .. tostring(reason))
+    end)
 end
 
 return GM

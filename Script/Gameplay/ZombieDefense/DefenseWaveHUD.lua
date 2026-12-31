@@ -172,6 +172,13 @@ function M.Begin(pc)
     end)
     return true
 end
+-- 返回本地 Boss 血条与守点状态 HUD 控件，供结局阶段统一添加高级隐藏层。
+function M.GetWidget(pc)
+    local c = current
+    if not c or (pc and pc ~= c.pc) then return nil end
+    return valid(c.widget) and c.widget or nil
+end
+
 -- 移除守点阶段并销毁本地 Boss 血条实例。
 function M.End(pc)
     local c = current
