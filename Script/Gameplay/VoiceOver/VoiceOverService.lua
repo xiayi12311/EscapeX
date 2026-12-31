@@ -325,7 +325,7 @@ function VoiceOver.PreloadLocal(pc, voIds)
     end
 end
 
--- 仅在本地客户端推送指定 VO 的底部字幕而不播音，供自带 Wwise 音轨的 LevelSequence 同步字幕使用。
+-- 仅在本地客户端推送指定 VO 的通用提示字幕而不播音，供自带 Wwise 音轨的 LevelSequence 同步字幕使用。
 function VoiceOver.ShowSubtitleLocal(pc, voId, durationOverride)
     if not valid(pc) or KismetSystemLibrary.IsDedicatedServer(pc) then return false end
     if pc ~= UGCGameSystem.GetLocalPlayerController() then return false end

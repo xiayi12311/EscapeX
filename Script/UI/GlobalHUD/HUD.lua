@@ -5,7 +5,7 @@ local HUD = {}
 local Config = {
     MainWidget = 'Asset/UI/GlobalHUD/WBP_GlobalGameHUD.WBP_GlobalGameHUD_C',
     ItemWidget = 'Asset/UI/GlobalHUD/WBP_ItemNotice.WBP_ItemNotice_C',
-    -- 高于道具栏(16)与交互提示(20)，低于全屏模态面板(10000+)，确保过场和常规态字幕不被底部栏遮挡。
+    -- 高于道具栏(16)与交互提示(20)，低于全屏模态面板(10000+)，确保过场和常规态提示与字幕层级稳定。
     Layer = 50,
     TickSeconds = 0.025,
     FadeSeconds = 0.2,
@@ -62,8 +62,8 @@ function HUD.Important(pc, title, body, seconds)
     end
 end
 
--- 发送底部纯文字提示。
--- 参数 immediate 为 true 时立即打断当前底部提示并置顶显示，用于与配音同步的字幕。
+-- 发送顶部通用纯文字提示（配音与过场字幕复用此通道）。
+-- 参数 immediate 为 true 时立即打断当前通用提示并置顶显示，用于与配音同步的字幕。
 function HUD.Text(pc, text, seconds, immediate)
     local view = viewFor(pc)
     if view and type(text)=='string' and text~='' then
