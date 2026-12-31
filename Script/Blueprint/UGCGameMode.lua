@@ -12,6 +12,7 @@ local Capture = UGCGameSystem.UGCRequire("Script.Gameplay.Capture.CaptureService
 local Class2Gym = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local FirstPerson = UGCGameSystem.UGCRequire("Script.Gameplay.FirstPerson")
 local GroundRoute = UGCGameSystem.UGCRequire("Script.Gameplay.Route.GroundRouteService")
+local Sfx = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxService")
 
 local function defenseService(gameMode)
     if gameMode.ZombieDefenseService then return gameMode.ZombieDefenseService end
@@ -164,8 +165,16 @@ function UGCGameMode:UGC_PlayerRespawnEvent(RespawnedController)
     if self:HasAuthority() then
         Class2Gym.SetEliminated(self,key,false)
         local Team=UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseTeamPolicy')
-        Team.OnRespawn(self,key,PaidRevive.OnRespawn(self,key,RespawnedController))
+        local paidRevived = PaidRevive.OnRespawn(self,key,RespawnedController)
+        Team.OnRespawn(self,key,paidRevived)
         ReviveInventory.RestoreOnRespawn(self, key, RespawnedController)
+        -- 玩家复活完成播放个人恢复音（S_Revive）；付费复活归队时向全队播放救场温暖双音（S_Save）。
+        if type(key) == 'number' and key >= 0 then
+            Sfx.PlayForPlayer(key, 'S_Revive')
+        end
+        if paidRevived then
+            Sfx.PlayAll(self, 'S_Save')
+        end
     end
     if self:HasAuthority() then
         FirstPerson.Schedule(RespawnedController)
@@ -207,6 +216,7 @@ function UGCGameMode:ResetZombieDefenseForGM()
     assert(self:HasAuthority(), 'DEFENSE_SERVER_ONLY')
     self:ShutdownZombieDefense(true)
     if not startBoardInstalls(self) then return false, 'BOARD_PREPARATION_FAILED' end
+    Sfx.PlayAll(self, 'S_Reset')
     return true
 end
 

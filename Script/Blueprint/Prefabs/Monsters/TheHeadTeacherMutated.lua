@@ -21,6 +21,7 @@ local CombatTreeResource = 'Asset/Blueprint/Prefabs/Monsters/BT_HeadTeacherMutat
 
 local Weakness = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossWeaknessSkill')
 local BossConfig = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossDualPhaseConfig')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 
 local function valid(object)
     return object ~= nil and KismetSystemLibrary.IsValid(object)
@@ -54,7 +55,10 @@ function TheHeadTeacherMutated:PreOverrideDamage(damage, instigator, causer, con
     return damage * self.WeakPointDamageMultiplier
 end
 
-function TheHeadTeacherMutated:PostTakeDamageEvent()
+function TheHeadTeacherMutated:PostTakeDamageEvent(Damage, EventInstigator)
+    if self:HasAuthority() and type(Damage) == 'number' and Damage > 0 and EventInstigator then
+        Sfx.PlayForPlayer(EventInstigator, 'S_Hit')
+    end
     local healthBefore = self.BossWeakPointHealthBefore
     self.BossWeakPointHealthBefore = nil
     if not healthBefore or self.BossWeakness or self.BossCombatEnding

@@ -214,6 +214,8 @@ function WBP_HospitalPropBarItem:Button_Click_OnClicked()
         pcall(function() Panel:AbortDrag() end)
     end
     if self.OwnerBar then
+        local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
+        Sfx.PlayLocal(Controller, self.ItemKind == 'Weapon' and 'S_Equip' or 'S_Tap')
         self.OwnerBar:SelectItem(self)
     end
 end

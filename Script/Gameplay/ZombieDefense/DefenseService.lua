@@ -4,6 +4,7 @@ local Engine = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEn
 local PlaygroundGate = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefensePlaygroundGate')
 local GroundRoute = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteService')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local BossConfig = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossDualPhaseConfig')
 local BossSummon = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseBossSummon')
 local Service = {}
@@ -252,6 +253,7 @@ local function spawnPhase2Boss(service, run, spawnLocation, spawnRotation)
         run.BossState = 'Defeated'
         clearBossSummons(run)
         publishBossHUDState(run, '变异班主任已击败', 'BossDefeated', 'Defeated')
+        Sfx.PlayAll(context, 'S_Vanish')
     end, {
         Class = run.BossPlan.Phase2Class,
         Location = spawnLocation,
@@ -269,7 +271,8 @@ local function spawnPhase2Boss(service, run, spawnLocation, spawnRotation)
     run.BossPhase = 2
     run.BossState = 'Phase2Active'
     publishBossHUDState(run, '变异班主任已出现', 'BossAppeared', 'Phase2Active')
-    -- 异变完成：全队播报二阶段登场台词 VO043。
+    -- 异变完成：定位播巨怪咆哮（S_Roar），并全队播报二阶段登场台词 VO043。
+    if spawnLocation then Sfx.PlayAtLocationAll(context, 'S_Roar', spawnLocation) end
     VoiceOver.PlayAll(context, 'VO043')
 end
 
@@ -284,7 +287,8 @@ local function spawnBoss(service, run)
         run.Boss = nil
         run.BossState = 'Transitioning'
         publishBossHUDState(run, '班主任正在异变…', 'BossTransitioning', 'Transitioning')
-        -- 第一条血量清空：全队播报 VO042，延迟过渡后生成二阶段大高个。
+        -- 第一条血量清空：全队播异变音效（S_Morph）与 VO042，延迟过渡后生成二阶段大高个。
+        Sfx.PlayAll(context, 'S_Morph')
         VoiceOver.PlayAll(context, 'VO042')
         local duration = (BossConfig.Transition and tonumber(BossConfig.Transition.DurationSeconds)) or 2.5
         local despawnDelay = BossConfig.Transition and tonumber(BossConfig.Transition.Phase1DespawnDelaySeconds)
@@ -328,7 +332,8 @@ local function spawnBoss(service, run)
     run.Boss = actor
     run.BossPhase = 1
     run.BossState = 'Phase1Active'
-    -- 紧跟进门语音 VO040，排队播报西服班主任登场台词 VO041。
+    -- 紧跟进门语音 VO040，全队播首阶段 Boss 登场音效（S_Boss）并排队播报 VO041。
+    Sfx.PlayAll(context, 'S_Boss')
     VoiceOver.PlayAll(context, 'VO041', {Queue = true})
 end
 
@@ -399,7 +404,8 @@ function Service:Start(encounterId, instanceId, playerCount, now)
     setDefenseGate(self, encounterId, true)
     setDefenseExitGate(self, encounterId, true)
     GroundRoute.RefreshAll(self.Context, true)
-    -- 装置启动成功后向全队播报充能倒计时提示。
+    -- 装置启动成功后定位播启动机械音（S_Power）并全队播报充能倒计时提示。
+    if KismetSystemLibrary.IsValid(start) then Sfx.PlayAtLocationAll(self.Context, 'S_Power', start:K2_GetActorLocation()) end
     VoiceOver.PlayAll(self.Context, 'VO035')
     return true
 end
@@ -610,6 +616,11 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
                 end
             elseif event.Kind == 'BoardSwingInterrupted' then
                 Engine.StopBoardAttack(run.Actors[event.EnemyId], false)
+            elseif event.Kind == 'ClimbStarted' then
+                local window = run.Barricade.ById[event.PointId]
+                if window and KismetSystemLibrary.IsValid(window.Actor) then
+                    Sfx.PlayAtLocationAll(self.Context, 'S_Breach', window.Actor:K2_GetActorLocation())
+                end
             end
         end
         for _, window in ipairs(run.Barricade.List) do
@@ -645,7 +656,8 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
             end
             if not run.FailedVOPlayed then
                 run.FailedVOPlayed = true
-                -- 守点失败结算时全队播报重新开始提示。
+                -- 守点失败结算时全队播重试倒带音（S_Reset）与重新开始提示。
+                Sfx.PlayAll(self.Context, 'S_Reset')
                 VoiceOver.PlayAll(self.Context, 'VO044')
             end
             local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
@@ -657,12 +669,18 @@ function Service:Step(encounterId, now, teamFailed, deferVictory)
         stopWindowCombat(run)
         return self:Snapshot(encounterId), session.Error
     end
+    local prevWaveIndex = session.WaveIndex
     session:Tick(now)
+    -- 第 2~5 波推进时向全队播新一波警报（S_Wave），首波避开启动广播 VO035。
+    if session.WaveIndex > prevWaveIndex and session.WaveIndex >= 2 then
+        Sfx.PlayAll(self.Context, 'S_Wave')
+    end
     if not run.FlamethrowerUnlocked and session:IsChargeComplete() then
         run.FlamethrowerUnlocked = true
         local Equipment = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseEquipment')
         Equipment.Unlock(self.Context, encounterId, run, self.Catalog.FlamethrowerReward)
-        -- 充能完成并解锁火焰喷射器领取时全队播报；同时直接开放出口并引导前往操场，不再要求清完最后一波小怪。
+        -- 充能完成并解锁火焰喷射器领取时全队播报升调三音（S_Ready）与 VO038；同时直接开放出口并引导前往操场。
+        Sfx.PlayAll(self.Context, 'S_Ready')
         VoiceOver.PlayAll(self.Context, 'VO038')
         openPlaygroundExit(self, encounterId, run, true)
     end

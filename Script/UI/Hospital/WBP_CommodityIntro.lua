@@ -8,6 +8,7 @@
 ---@field Img_PriceStrike UImage
 ---@field Text_OriginalPrice UTextBlock
 --Edit Below--
+local Sfx = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxService")
 local WBP_CommodityIntro = {}
 
 -- State 为当前玩家的展示状态，不写入商品配置表。
@@ -78,6 +79,7 @@ function WBP_CommodityIntro:RefreshPurchaseState(State)
 end
 
 function WBP_CommodityIntro:OnBuyClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), "S_Tap")
     if self.OwnerShop and self.CommodityData then self.OwnerShop:OnBuyClicked() end
 end
 

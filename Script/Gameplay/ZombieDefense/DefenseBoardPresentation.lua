@@ -1,5 +1,6 @@
 local Catalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
 local Geometry = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseWindowGeometry')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local Config = Catalog.BoardPresentation
 local Presentation = {}
 local plankClass
@@ -32,11 +33,12 @@ function Presentation.PlayDamage(window, slot, destroyed)
     local board = view.Boards[slot]
     if not destroyed and valid(board) then board:ShowHealthFor(Config.HealthOnDamageSeconds) end
     local config = destroyed and Config.Break or Config.Hit
-    local effect, sound = UE.LoadObject(config.Effect), UE.LoadObject(config.Sound)
-    assert(valid(effect) and valid(sound), 'DEFENSE_BOARD_FEEDBACK_ASSET_UNAVAILABLE')
+    local effect = UE.LoadObject(config.Effect)
+    assert(valid(effect), 'DEFENSE_BOARD_FEEDBACK_ASSET_UNAVAILABLE')
     local pos, rotation = boardLocation(window, view, slot), view.Geometry.Rotation
     UGCGameSystem.SpawnEmitterAtLocation(window, effect, pos, rotation, {X=1, Y=1, Z=1}, true)
-    UGCSoundManagerSystem.PlaySoundAtLocation(sound, pos, rotation)
+    -- 统一走 SfxService 定位播放新音效（S_Break / S_HitBoard），不依赖引擎旧木板音。
+    Sfx.PlayAtLocation(window, destroyed and 'S_Break' or 'S_HitBoard', pos, rotation)
 end
 
 local function addBoard(window, view, slot, animated, installed)
@@ -70,6 +72,10 @@ local function addBoard(window, view, slot, animated, installed)
     if animated then
         actor.InstallSequence:StartPlay(0, true)
         actor.InstallSequence.SequencePlayer:JumpToPosition(0)
+        -- 玩家安装新木板播放装板动画时，在木板位置定位播锤钉音（S_Barricade）。
+        if installed then
+            Sfx.PlayAtLocation(window, 'S_Barricade', boardLocation(window, view, slot), view.Geometry.Rotation)
+        end
     end
 end
 

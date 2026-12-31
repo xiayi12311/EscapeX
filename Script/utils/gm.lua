@@ -9,6 +9,7 @@ function GM:Register(_)
             ['玩法调试'] = {
                 {ui.ItemTypeEnum.TextInput, {{'设置搜桌次数', '非负整数'}, {'下一次成功搜索从这个次数加一'}}, 'S_SetDeskCount'},
                 {ui.ItemTypeEnum.TextInput, {{'播放配音', 'VO001~VO048'}, {'输入 VO001~VO048 或数字，试听配音与字幕'}}, 'S_PlayVO'},
+                {ui.ItemTypeEnum.TextInput, {{'播放音效', 'S_ClassBegin 或 stop'}, {'输入音效编号试听（含 Native/Reserved），输入 stop 停止全部循环音效'}}, 'S_PlaySFX'},
                 {button, {{'重置守点'}, {'移除守点敌人并恢复为可开战'}}, 'S_ResetDefense'},
                 {button, {{'物品、子弹不消耗'}, {'保留使用掉的道具及枪械弹药'}}, 'S_ToggleFreeSupplies'},
                 {button, {{'背包高容量'}, {'仅当前角色有效，关闭后恢复'}}, 'S_ToggleBackpack'},
@@ -113,6 +114,30 @@ function GM:S_PlayVO(param, controller)
         controller:RPC_Client_PopupTip('已播放配音 '..tostring(detail))
     else
         ugcprint('[EscapeX GM] S_PlayVO failed id='..tostring(detail)..' sent='..tostring(sent))
+        controller:RPC_Client_PopupTip('播放失败：没有可接收的玩家或服务尚未就绪')
+    end
+end
+
+-- GM 试听全部 113 条音效（含 Native/Reserved）；输入 stop 时停止全体客户端的循环音效。
+function GM:S_PlaySFX(param, controller)
+    if not authorized(controller) then return end
+    local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
+    local text = type(param) == 'string' and param:match('^%s*(.-)%s*$') or ''
+    if text:lower() == 'stop' then
+        local sent = Sfx.StopLoopAll(controller, 'ALL')
+        controller:RPC_Client_PopupTip('已停止全部循环音效（通知 ' .. tostring(sent) .. ' 端）')
+        return
+    end
+    local entry, detail = Sfx.ResolveEntry(text, {AllowReserved = true, AllowNative = true})
+    if not entry then
+        controller:RPC_Client_PopupTip('无效的音效编号：' .. tostring(param))
+        return
+    end
+    local sent = Sfx.PlayAll(controller, detail, {AllowReserved = true, AllowNative = true})
+    if type(sent) == 'number' and sent > 0 then
+        controller:RPC_Client_PopupTip(string.format('已播放音效 %s（%s/%s）', tostring(detail), tostring(entry.Name), tostring(entry.Status)))
+    else
+        ugcprint('[EscapeX GM] S_PlaySFX failed id=' .. tostring(detail) .. ' sent=' .. tostring(sent))
         controller:RPC_Client_PopupTip('播放失败：没有可接收的玩家或服务尚未就绪')
     end
 end

@@ -5,6 +5,7 @@
 
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossDualPhaseConfig')
 local GMState = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMPlayerState')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 
 local Combat = {}
 
@@ -487,6 +488,9 @@ local function enterPounceRecovery(state, now, reason)
     action.RecoveryEndsAt = now + state.skills.Pounce.RecoverySeconds
     stopChase(state)
     if reason == 'blocked' or reason == 'boundary' then
+        if valid(state.boss) then
+            Sfx.PlayAtLocationAll(state.boss, 'S_Stun', state.boss:K2_GetActorLocation())
+        end
         log(string.format('pounce rush ended early reason=%s', tostring(reason)))
     end
 end
@@ -508,6 +512,7 @@ local function startPounce(state, now, targetPawn)
     }
     state.cooldowns.Pounce = now + cfg.Cooldown
     faceDirection(boss, aimX, aimY)
+    Sfx.PlayAtLocationAll(boss, 'S_Rush', bossLoc)
     broadcastAction(state, cfg.WindupAnimPath or cfg.WindupMontagePath, cfg.WindupPlayRate, cfg.WindupEffectPath, bossLoc)
 end
 

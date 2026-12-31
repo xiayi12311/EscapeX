@@ -2,6 +2,7 @@
 local H = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
 local Speech = UGCGameSystem.UGCRequire("Script.Gameplay.CharacterSpeech.CharacterSpeech")
 local DeskClock = UGCGameSystem.UGCRequire("Script.Gameplay.Interaction.DeskClock")
+local Sfx = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxService")
 local T = {}
 -- 清理本次发现技能的实例与临时标记。
 local function clearDetectionSkill(self, p)
@@ -161,6 +162,8 @@ function T:ReceiveTickAI(_,p,dt)
             self.WaitTime, self.WaitElapsed = wait, 0
             H.stop(p)
             H.face(p,route[d.index])
+            -- 班主任抵达窗前停留点准备巡视时，定位播放一次贴窗闷响（S_GlassHit）。
+            Sfx.PlayAtLocationAll(p, 'S_GlassHit', p:K2_GetActorLocation())
             playPatrolLine(p, d)
             return
         end

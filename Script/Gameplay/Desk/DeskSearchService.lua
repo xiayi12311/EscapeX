@@ -10,6 +10,7 @@ local Class2Gym=UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local Service={}
 local Inventory=UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.Inventory')
 local VoiceOver=UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local Sfx=UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 
 local function valid(obj)
     return obj~=nil and KismetSystemLibrary.IsValid(obj)
@@ -67,6 +68,9 @@ local function scheduleEffects(gm,actor,data)
         end
         if outcome.ItemId then
             Rewards.Enqueue(gm,data.OpenEventId,outcome.ItemId,outcome.PickupCount or 1)
+            if outcome.IsNote then
+                Sfx.PlayForPlayer(data.SearcherPlayerId, 'S_Paper')
+            end
         end
         for _,effect in ipairs(outcome.Effects or {}) do
             -- 处理固定结果关联的文字通知。
@@ -154,7 +158,8 @@ function Service.Get(gm)
 end
 
 local function finishClassroom(gm,data)
-    -- 第十次搜索完成先播报找到钥匙；随后班主任离场台词以 Queue 方式接在其后。
+    -- 第十次搜索完成先播报找到钥匙与钥匙串叮响（S_Key）；随后班主任离场台词以 Queue 方式接在其后。
+    Sfx.PlayAll(gm, 'S_Key')
     VoiceOver.PlayAll(gm, 'VO022')
     TeacherSpawner.BeginReturn(gm,function()
         if removeTaggedActors(gm,Config.TaggedActorRemovals.RemoveClassAirWalls)>0 then

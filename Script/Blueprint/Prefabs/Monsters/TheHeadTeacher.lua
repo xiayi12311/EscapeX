@@ -58,6 +58,7 @@
 local Footsteps = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTFootsteps')
 local Phase1Combat = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossPhase1Combat')
 local BossConfig = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.BossDualPhaseConfig')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local TheHeadTeacher = {}
 
 -- 教室巡逻版班主任携带的非战斗组件，一阶段 Boss 模式下需按组件类型分别隐藏与停用碰撞。
@@ -480,6 +481,14 @@ end
 function TheHeadTeacher:OnRep_CharacterSpeechState()
     if self.BossPhase1Mode == true then return end
     Speech.Receive(self)
+end
+
+-- 一阶段西服班主任 Boss 受击后向攻击者反馈命中音效（S_Hit）；教室巡逻形态不触发。
+function TheHeadTeacher:PostTakeDamageEvent(Damage, EventInstigator)
+    if self:HasAuthority() and self.BossPhase1Mode == true
+        and type(Damage) == 'number' and Damage > 0 and EventInstigator then
+        Sfx.PlayForPlayer(EventInstigator, 'S_Hit')
+    end
 end
 
 -- 退场时在对应执行端收起提示、声音、抓捕及一阶段 Boss 战斗状态。

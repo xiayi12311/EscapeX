@@ -119,6 +119,9 @@ Script/Gameplay/Revive/ReviveInventoryKeeper.lua
 Script/Gameplay/Route/GroundRouteConfig.lua
 Script/Gameplay/Route/GroundRouteService.lua
 Script/Gameplay/Route/GroundRouteView.lua
+Script/Gameplay/SFX/SfxConfig.lua
+Script/Gameplay/SFX/SfxMonitor.lua
+Script/Gameplay/SFX/SfxService.lua
 Script/Gameplay/StartSequence.lua
 Script/Gameplay/VoiceOver/VoiceOverConfig.lua
 Script/Gameplay/VoiceOver/VoiceOverService.lua

@@ -6,6 +6,7 @@
 --Edit Below--
 ---@class ZombieBossSkill_1_C:PESkillTemplate_Base_C
 ---@field SkillAnimationIndex int32
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local Skill = {}
 
 local BreakPointResource = 'Asset/Blueprint/Prefabs/Monsters/BP_BossBreakPoint.BP_BossBreakPoint_C'
@@ -80,6 +81,11 @@ function Skill:OpenBossBreakWindow()
     if sequenceTime >= ChargeEndSequenceSeconds then return end
     self.BossChargeRateActive = true
     self:SetPlayRate((ChargeEndSequenceSeconds - sequenceTime) / self.BossChargeDuration)
+    -- 蓄力开窗阶段在本地客户端播放红区预警音（S_Danger），为玩家留出躲避或破招反应时间。
+    local owner = self:GetOwnerActor()
+    if valid(owner) and not KismetSystemLibrary.IsDedicatedServer(owner) then
+        Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Danger')
+    end
     if not UGCGameSystem.IsServer() or self.BossCastPhase ~= 'Charging' or self.BossBreakWindow then return end
     local boss = self:GetOwnerActor()
     if not valid(boss) or not UGCGenericCharacterSystem.IsAlive(boss) then return end

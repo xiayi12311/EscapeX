@@ -228,6 +228,7 @@ end
 ---@return table 物品数据列表
 local WeaponsUtil = UGCGameSystem.UGCRequire('Script.utils.HospitalWeaponBar')
 local BackpackDrop = UGCGameSystem.UGCRequire('Script.UI.Backpack.BackpackDrop')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 
 function WBP_BackPackPanel:CollectItems()
     local Result = {}
@@ -661,6 +662,7 @@ function WBP_BackPackPanel:OnCellClicked(InCell)
     if InCell.ItemData == nil then
         return
     end
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Tap')
 
     if self.SelectedCell and self.SelectedCell ~= InCell then
         self.SelectedCell:SetSelected(false)
@@ -727,22 +729,27 @@ function WBP_BackPackPanel:RefreshDetail(InData)
 end
 
 function WBP_BackPackPanel:OnTabItemClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Tap')
     self:SwitchTab(TAB_ITEM)
 end
 
 function WBP_BackPackPanel:OnTabBookClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Tap')
     self:SwitchTab(TAB_BOOK)
 end
 
 function WBP_BackPackPanel:OnCloseClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Tap')
     self:Close()
 end
 
 function WBP_BackPackPanel:OnExpandClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Tap')
     ugcprint('[WBP_BackPackPanel] 扩容（未接系统）')
 end
 
 function WBP_BackPackPanel:OnDropClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Tap')
     local Data = self.SelectedCell and self.SelectedCell.ItemData
     if Data == nil then
         return ugcprint('[WBP_BackPackPanel] 丢弃：未选中物品')

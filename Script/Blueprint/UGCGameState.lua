@@ -7,6 +7,7 @@ local GymStage = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymStage')
 local Class2Gym = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.Class2Gym')
 local GymChase = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymChase')
 local DefenseCatalog = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.DefenseCatalog')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local UGCGameState = {
     ClassAirWallsRemoved = false,
     DefenseGateClosed = false,
@@ -85,10 +86,24 @@ function UGCGameState:OnRep_PlaygroundBossGateClosed()
     local gate = DefenseCatalog.PlaygroundBossGate
     if not gate then return end
     local walls = GameplayStatics.GetAllActorsWithTag(self, gate.Tag, {})
+    local firstWall = nil
     for _, wall in pairs(walls or {}) do
         if KismetSystemLibrary.IsValid(wall) and wall.ApplyPlaygroundBossGateState then
             wall:ApplyPlaygroundBossGateState(self.PlaygroundBossGateClosed)
+            if not firstWall then firstWall = wall end
         end
+    end
+    -- 全员进入操场封锁铁门瞬间，在铁门位置定位播放金属铰链长响（S_Gate）。
+    if self.PlaygroundBossGateClosed and not self.PlaygroundGateSfxPlayed
+        and not KismetSystemLibrary.IsDedicatedServer(self) then
+        self.PlaygroundGateSfxPlayed = true
+        if firstWall then
+            Sfx.PlayAtLocation(self, 'S_Gate', firstWall:K2_GetActorLocation())
+        else
+            Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Gate')
+        end
+    elseif not self.PlaygroundBossGateClosed then
+        self.PlaygroundGateSfxPlayed = false
     end
 end
 

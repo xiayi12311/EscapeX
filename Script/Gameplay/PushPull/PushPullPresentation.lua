@@ -3,6 +3,7 @@
 local Animation = UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullAnimation')
 local Manager = UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullManager')
 local Config = UGCGameSystem.UGCRequire('Script.Gameplay.PushPull.PushPullConfig')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local P = {}
 
 local LOG = '[PushPull]'
@@ -10,6 +11,8 @@ local hold = nil
 local timer = nil
 local monitorTimer = nil
 local watchedPawn = nil
+-- 按木箱实例记录推拉移动音效态，用于判定起推循环（S_Crate）与停位磕碰（S_Stop）。
+local crateAudio = setmetatable({}, {__mode = 'k'})
 
 local function log(text) ugcprint(LOG .. ' presentation ' .. tostring(text)) end
 local function valid(o) return o ~= nil and KismetSystemLibrary.IsValid(o) end
@@ -211,9 +214,39 @@ local function tick()
     sendIntent(current, intent, now)
 end
 
+-- 判断复制的木箱快照当前是否处于实际推动或拉动状态。
+local function isCrateMoving(state)
+    if not state or not state.Participants then return false end
+    for _, p in pairs(state.Participants) do
+        local anim = p and p.AnimState
+        if anim == 'Push' or anim == 'Pull' or anim == 'PushStart' or anim == 'PullStart' then
+            return true
+        end
+    end
+    return false
+end
+
+-- 按木箱状态同步推拉循环音（S_Crate），从移动转为停止时播放箱子到位磕碰声（S_Stop）。
+local function syncCrateAudio(actor, state)
+    local pc = localController()
+    if not valid(pc) or not valid(actor) then return end
+    local loopKey = 'PushPullCrate_' .. tostring(actor)
+    local moving = isCrateMoving(state)
+    local wasMoving = crateAudio[actor] == true
+    if moving and not wasMoving then
+        crateAudio[actor] = true
+        Sfx.StartLoop(pc, loopKey, 'S_Crate', {AttachActor = actor})
+    elseif not moving and wasMoving then
+        crateAudio[actor] = nil
+        Sfx.StopLoop(pc, loopKey)
+        Sfx.PlayAtLocation(actor, 'S_Stop', actor:K2_GetActorLocation())
+    end
+end
+
 function P.Apply(actor, state)
     if not valid(actor) then return end
     Animation.Sync(actor, state)
+    syncCrateAudio(actor, state)
     local pc = localController()
     local key = localKey(pc)
     local pawn = localPawn()
@@ -256,7 +289,14 @@ end
 
 function P.End(actor)
     if hold and (not actor or hold.actor == actor) then release('END') end
-    if actor then Animation.ClearActor(actor) end
+    if actor then
+        if crateAudio[actor] then
+            crateAudio[actor] = nil
+            local pc = localController()
+            if valid(pc) then Sfx.StopLoop(pc, 'PushPullCrate_' .. tostring(actor)) end
+        end
+        Animation.ClearActor(actor)
+    end
 end
 
 function P.Monitor()

@@ -397,6 +397,14 @@ function VoiceOver.ClearSequenceSubtitlesLocal(pc)
     clearSubtitleTimers(session)
 end
 
+-- 返回本地控制器当前是否正处于配音播报或排队窗口内，供环境/喘气等音效自动避让对白。
+function VoiceOver.IsPlayingLocal(pc)
+    local session = pc and localSessions[pc]
+    if not session then return false end
+    local now = UGCGameSystem.GetTimeSeconds(pc) or 0
+    return (session.activeEndsAt or 0) > now or (session.queue and #session.queue > 0)
+end
+
 -- 停止当前本地语音并清理所有待执行的排队与序列定时器。
 -- 仅在本地控制器退出或显式中止过场序列时调用。
 function VoiceOver.StopLocal(pc)

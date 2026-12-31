@@ -5,6 +5,8 @@ local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverS
 local VoiceOverConfig = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverConfig')
 local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
 local GroundRouteView = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRouteView')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
+local SfxMonitor = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxMonitor')
 
 local DEFAULT_RELATIVE_PATH = 'Asset/Sequences/LS_Start.LS_Start'
 -- 缓存已异步预加载的开场序列资产，避免 PlayLocal 时同步 LoadObject 冲刷异步加载队列。
@@ -253,16 +255,45 @@ function M.PlayLocal(controller)
     end
     player.OnFinished:Add(M.OnFinished, controller)
     player:Play()
+    -- 按配置与实测时长计算开场三条广播的延迟，VO002/VO003 依次接在上一条播完之后。
+    local steps = buildOpeningSteps()
+    -- 清理旧的开场音效定时器，防止重复起播残留。
+    local function clearOpeningSfxTimers(ctrl)
+        for _, timer in ipairs(ctrl.OpeningSfxTimers or {}) do
+            UGCTimerUtility.RemoveLuaTimer(timer)
+        end
+        ctrl.OpeningSfxTimers = {}
+    end
+    clearOpeningSfxTimers(controller)
+    -- 开播瞬间响起上课铃（S_ClassBegin）并启动走廊日光灯电流底噪（S_Electric）。
+    Sfx.PlayLocal(controller, 'S_ClassBegin')
+    SfxMonitor.StartCorridorElectric(controller)
+    -- 广播接通（VO001 前）与第三次变调前（VO003 前）各播放一次喇叭杂音（S_Radio）。
+    local radioDelays = {
+        math.max(0.05, (steps[1] and steps[1].Delay or 0.5) - 0.10),
+        math.max(0.20, (steps[3] and steps[3].Delay or 7.0) - 0.35),
+    }
+    for _, delay in ipairs(radioDelays) do
+        local timer = UGCTimerUtility.CreateLuaTimer(delay, function()
+            if valid(controller) then Sfx.PlayLocal(controller, 'S_Radio') end
+        end, false, 'EscapeX.SFX.OpeningRadio')
+        controller.OpeningSfxTimers[#controller.OpeningSfxTimers + 1] = timer
+    end
     -- 开播后按配置延迟依次播报开场广播（VO001 -> VO002 -> VO003）。
-    VoiceOver.PlaySequenceLocal(controller, buildOpeningSteps())
+    VoiceOver.PlaySequenceLocal(controller, steps)
     ugcprint('[StartSequence] playing ' .. tostring(relative))
 end
 
 function M.StopLocal(controller)
     if not valid(controller) then return end
     if controller ~= UGCGameSystem.GetLocalPlayerController() then return end
+    for _, timer in ipairs(controller.OpeningSfxTimers or {}) do
+        UGCTimerUtility.RemoveLuaTimer(timer)
+    end
+    controller.OpeningSfxTimers = nil
     release(controller)
     VoiceOver.StopLocal(controller)
+    SfxMonitor.StopCorridorElectric(controller)
     if controller.StartSequenceFreezeRequested then
         controller.StartSequenceFreezeRequested = false
         requestServerRestore(controller)

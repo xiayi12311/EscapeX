@@ -1,3 +1,4 @@
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local Weakness = {}
 local pauseReason = 'EscapeX.BossWeakness'
 
@@ -40,6 +41,11 @@ function Weakness.SyncPlayback(boss, skill)
     Weakness.CancelPlaybackCheck(boss)
     local state = boss.BossWeaknessPlayback
     if not state then return end
+    -- 破韧或技能被打断进入虚弱踉跄时，在客户端 Boss 位置播放 S_Stun。
+    if valid(boss) and not KismetSystemLibrary.IsDedicatedServer(boss) and boss.LastStunSfxEndAt ~= state.EndAt then
+        boss.LastStunSfxEndAt = state.EndAt
+        Sfx.PlayAtLocation(boss, 'S_Stun', boss:K2_GetActorLocation())
+    end
 
     local baseSeconds = config[state.Kind].SequenceSeconds
     local authority = boss:HasAuthority()

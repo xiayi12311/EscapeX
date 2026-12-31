@@ -18,6 +18,8 @@
 ---@field EffectCooldown float
 ---@field EffectSoundPath FString
 ---@field EffectEnabled bool
+local SfxConfig = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxConfig')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local function NewTriggerClass()
 local Trigger = {}
 
@@ -111,6 +113,28 @@ function Trigger:MulticastRPC_PlayEffect(audience, playerKey)
         else
             UGCSoundManagerSystem.PlaySoundAttachActor(sound, self, true)
         end
+    end
+    -- 与 BP_EffectTrigger 保持一致的走廊窗边音效叠加，兼容继承该基类的地图实例。
+    local soundPath = tostring(self.EffectSoundPath or '')
+    local loc = self:K2_GetActorLocation()
+    if soundPath:find('VO005') or soundPath:find('Bieranglaoshikanjian') then
+        Sfx.PlayAtLocation(self, 'S_GlassTap', loc)
+        local delay = (SfxConfig.Monitor and SfxConfig.Monitor.Window1HorrorDelaySeconds) or 0.55
+        UGCTimerUtility.CreateLuaTimer(delay, function()
+            local pc = UGCGameSystem.GetLocalPlayerController()
+            if valid(pc) then
+                Sfx.MarkHorrorPlayed(pc)
+                Sfx.PlayLocal(pc, 'S_HorrorSound')
+            end
+        end, false, 'EscapeX.SFX.Window1Horror')
+    elseif soundPath:find('VO006') or soundPath:find('WOmenzoubudiaole') then
+        Sfx.PlayAtLocation(self, 'S_Frame', loc)
+        local delay = (SfxConfig.Monitor and SfxConfig.Monitor.Window2PagesDelaySeconds) or 1.80
+        UGCTimerUtility.CreateLuaTimer(delay, function()
+            if valid(self) then
+                Sfx.PlayAtLocation(self, 'S_Pages', self:K2_GetActorLocation())
+            end
+        end, false, 'EscapeX.SFX.Window2Pages')
     end
 end
 

@@ -1,4 +1,5 @@
 -- 许可沿用 EscapeX 项目。绑定死亡选择控件，只呈现服务端会话状态。
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local Widget = {}
 
 -- 连接 UMG 的两个按钮；不在 Lua 创建或定位控件。
@@ -37,6 +38,7 @@ end
 -- 提交一个操作并锁定本地按钮；服务端状态到达后才解除锁定。
 function Widget:Submit(action)
     if self.Submitted or self.RevivePhase ~= 'Choice' then return end
+    Sfx.PlayLocal(self.ReviveController, 'S_Tap')
     self.Submitted = true
     self:Refresh()
     local controller = self.ReviveController

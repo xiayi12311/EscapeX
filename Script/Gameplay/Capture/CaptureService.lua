@@ -7,6 +7,7 @@ local HT = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTCommon')
 local Presentation = UGCGameSystem.UGCRequire('Script.Gameplay.Capture.CapturePresentation')
 local GMState = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMPlayerState')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local Service = {}
 
 local LOG = '[HTCapture]'
@@ -448,6 +449,11 @@ local function emit(data, kind, reason, post, monster)
         setInvincible(pawn, true)
         -- Keep player visible during grab (no SetActorHiddenInGame).
         setCarryPairCollision(pawn, monster, true)
+        -- 抓捕瞬间在目标/班主任位置定位播低频抓捕音（S_Grab）。
+        local grabHost = valid(pawn) and pawn or monster
+        if valid(grabHost) then
+            Sfx.PlayAtLocationAll(grabHost, 'S_Grab', grabHost:K2_GetActorLocation())
+        end
     elseif kind == 'Carrying' then
         Presentation.SetConcealed(pawn, false)
         setSimulatedMovement(pawn, false)
@@ -484,6 +490,11 @@ local function emit(data, kind, reason, post, monster)
             failSession(data.SessionId, 'POST_BIND_OFFSET_FAILED')
             return
         end
+        -- 绑上柱子时在柱子位置定位播绳索收紧音（S_Rope）。
+        local bindHost = (post and valid(post.actor)) and post.actor or pawn
+        if valid(bindHost) then
+            Sfx.PlayAtLocationAll(bindHost, 'S_Rope', bindHost:K2_GetActorLocation())
+        end
         -- 被绑后若仍有自由存活队友在场，全队播报求救台词。
         if hasFreeTeammate(data.PlayerKey) then
             VoiceOver.PlayAll(pawn or (post and post.actor), 'VO017')
@@ -502,9 +513,18 @@ local function emit(data, kind, reason, post, monster)
                 Z = post.location.Z + bindHeight(post)})
         end
         pawnsBySession[data.SessionId] = nil
+        local releaseHost = valid(pawn) and pawn or (post and valid(post.actor) and post.actor or monster)
         if reason == 'RESCUED' then
+            if valid(releaseHost) then
+                Sfx.PlayAtLocationAll(releaseHost, 'S_Free', releaseHost:K2_GetActorLocation())
+                Sfx.PlayAll(releaseHost, 'S_Save')
+            end
+            Sfx.PlayForPlayer(data.PlayerKey, 'S_Revive')
             VoiceOver.PlayAll(pawn or (post and post.actor), 'VO018')
         elseif reason == 'BROKE_FREE' then
+            if valid(releaseHost) then
+                Sfx.PlayAtLocationAll(releaseHost, 'S_Free', releaseHost:K2_GetActorLocation())
+            end
             VoiceOver.PlayForPlayer(data.PlayerKey, 'VO019')
         end
     end

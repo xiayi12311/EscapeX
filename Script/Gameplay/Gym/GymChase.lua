@@ -4,6 +4,7 @@ local Clock = UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
 local StageSequence = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.StageSequence')
 local HUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local GymChase = {}
 
 local StageKey = 'gym-chase'
@@ -87,11 +88,14 @@ local function runClass()
     return UE.LoadClass(UGCGameSystem.GetUGCResourcesFullPath(RunClassPath))
 end
 
--- 停止该端已启动的追逐 AS，让它先释放轨道，再切换 LS 或下一个检查点。
+-- 停止该端已启动的追逐 AS 及女孩碎步循环音，让它先释放轨道，再切换 LS 或下一个检查点。
 local function stopRunSequence(holder)
     local current = holder.GymChaseRunPlayback
     holder.GymChaseRunPlayback = nil
     if current and valid(current.Target) then current.Target:StopPlay() end
+    if valid(holder) and not KismetSystemLibrary.IsDedicatedServer(holder) then
+        Sfx.StopLoop(UGCGameSystem.GetLocalPlayerController(), 'GymChase_GirlRun')
+    end
 end
 
 -- 用和 LS 相同的复制快照同步 AS，避免两条网络消息到达顺序不同而重叠。
@@ -113,6 +117,10 @@ local function refreshRunSequence(holder, snapshot, loadedRun)
             holder.GymChaseRunPlayback = {ActorName=cue.ActorName,Sequence=cue.Sequence,Target=target}
             target:StopPlay()
             target:StartPlay(0,true)
+            -- 屋顶女孩奔跑段启动时在客户端开启碎步定位循环（S_GirlRun），序列停播即停。
+            if not KismetSystemLibrary.IsDedicatedServer(holder) then
+                Sfx.StartLoop(UGCGameSystem.GetLocalPlayerController(), 'GymChase_GirlRun', 'S_GirlRun', {AttachActor = actor})
+            end
             return
         end
     end
@@ -236,10 +244,11 @@ function GymChase.Enter(trigger)
         local cue = nextPhase=='Active' and gs.GymChasePendingRunCue or nil
         gs.GymChasePendingRunCue = nil
         publish(gs,{Phase=nextPhase,RunCue=cue})
-        -- 起点过场结束进入追逐阶段时向全队播报追女孩台词；终点过场结束后全员传送进防守建筑入口。
+        -- 起点过场结束进入追逐阶段时向全队播报追女孩台词；终点过场结束交钥匙后播 S_Key 并全员传送进防守建筑入口。
         if nextPhase == 'Active' then
             VoiceOver.PlayAll(gs, 'VO031')
         elseif nextPhase == 'Complete' then
+            Sfx.PlayAll(gs, 'S_Key')
             teleportAllToDefenseEntrance(gs)
         end
     end,false,'EscapeX.GYMChase')

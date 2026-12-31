@@ -3,6 +3,7 @@
 ---@field CutsceneSequence ULevelSequence
 local GymChase = UGCGameSystem.UGCRequire('Script.Gameplay.Gym.GymChase')
 local UI = UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.InteractionConfig')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local HoldSeconds = 1.5
 local Bag = {BagTaken=false}
 
@@ -24,6 +25,11 @@ function Bag:GetReplicatedProperties() return 'BagTaken' end
 function Bag:OnRep_BagTaken()
     if valid(self.BagMesh) then self.BagMesh:SetVisibility(not self.BagTaken,true) end
     if self.BagTaken and valid(self.PickupUI) then self.PickupUI:SetVisibility(ESlateVisibility.Collapsed) end
+    -- 档案袋在运行时被取走时定位播放纸袋抽走声（S_Bag），跳过迟加入客户端首次初始同步。
+    if self.BagTaken and self.BagReadyForSfx and not self.BagSfxPlayed then
+        self.BagSfxPlayed = true
+        Sfx.PlayAtLocation(self, 'S_Bag', self:K2_GetActorLocation())
+    end
 end
 
 function Bag:TryPickup(pc)
@@ -45,6 +51,7 @@ function Bag:ReceiveBeginPlay()
         return
     end
     self:OnRep_BagTaken()
+    self.BagReadyForSfx = true
     if self.BagTaken then return end
     UGCWidgetUtility.CreateWidgetAsync(UI.WidgetClassPath,function(widget)
         if not valid(widget) then return end

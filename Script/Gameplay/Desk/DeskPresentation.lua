@@ -4,6 +4,7 @@
 local P={}
 local Config=UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local DeskClock=UGCGameSystem.UGCRequire('Script.Gameplay.Interaction.DeskClock')
+local Sfx=UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 -- 给正常网络延迟留出余量，避免恢复中途动画时补播起步声。
 local OpenSoundMaxDelay = 0.25
 -- 判断引擎对象是否仍然有效。
@@ -159,15 +160,14 @@ local function startSequence(a)
     return player
 end
 
--- ******同一开屉事件只在收到新开启时播放一次。******
+-- ******同一开屉事件只在收到新开启时播放一次，由新 S_Drawer 接管旧 DeskDrawerOpen 绑定。******
 local function playOpenSound(a, eventId, elapsed)
     if not eventId or a.DeskOpenSoundEventId==eventId or elapsed>OpenSoundMaxDelay then return end
-    if not valid(a.DeskOpenSound) or not valid(a.Drawer) then return end
+    if not valid(a.Drawer) then return end
     a.DeskOpenSoundEventId=eventId
     local location=a.Drawer:K2_GetComponentLocation()
     local rotation=a.Drawer:K2_GetComponentRotation()
-    local playingId=UGCSoundManagerSystem.PlaySoundAtLocation(a.DeskOpenSound,location,rotation)
-    if playingId==0 then ugcprint('[DeskSearch] ERROR: cannot play open sound for '..eventId) end
+    Sfx.PlayAtLocation(a, 'S_Drawer', location, rotation)
 end
 
 -- 原地采样开合姿态。序列采用保持状态，停止后保留最后求值的位置。
@@ -305,6 +305,10 @@ function P.Apply(a,s)
     closeUI(a)
     if s.State=='Opening' then ensureTimer(a) end
     if s.State=='Closed' or s.State=='Searching' then
+        -- 抽屉由打开状态合上或班主任抓捕集体重置时播放 S_Shut（内置 0.25s 冷却合并集体关桌为一声）。
+        if hadDeskSnapshot and a.DeskDrawerOpened == true and valid(a.Drawer) then
+            Sfx.PlayAtLocation(a, 'S_Shut', a.Drawer:K2_GetComponentLocation(), a.Drawer:K2_GetComponentRotation())
+        end
         drawerAt(a,false)
     elseif s.State=='Opening' then
         stopSequence(a)

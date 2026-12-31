@@ -1,5 +1,6 @@
 -- 通用本地 HUD 模块。玩家控制器调用 Begin/End，玩法可更新阶段、阶段提示倒计时或推送消息。
 -- 既有提示的排版和数字样式由 GlobalHUD 的 UMG 资产控制。
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local HUD = {}
 local Config = {
     MainWidget = 'Asset/UI/GlobalHUD/WBP_GlobalGameHUD.WBP_GlobalGameHUD_C',
@@ -83,6 +84,7 @@ function HUD.Item(pc, name, count, iconPath, iconTexture)
     if view then
         local queue = view.pendingItems
         queue[#queue+1] = {Name=name, Count=count, IconPath=iconPath, IconTexture=iconTexture}
+        Sfx.PlayLocal(pc, 'S_Pickup')
     end
 end
 
@@ -177,6 +179,13 @@ local function updateStage(view, now)
     local showMarkers=stage and not stage.TitleOnly and stage.Percent~=nil
     updateStageMarkers(view,showMarkers and stage.MarkerFractions or nil,showMarkers and stage.ReachedMarkers or nil)
     if not stage then return end
+    -- 新目标标题变化时播报目标更新音（S_Task），在惊吓避让窗口内保持静音。
+    if type(stage.Title) == 'string' and stage.Title ~= '' and stage.Title ~= view.lastAnnouncedStageTitle then
+        view.lastAnnouncedStageTitle = stage.Title
+        if not Sfx.IsInHorrorWindow(view.pc) then
+            Sfx.PlayLocal(view.pc, 'S_Task')
+        end
+    end
     w.Title:SetText(stage.Title)
     w.CountText:SetText(stage.CountText or '')
     local countVisibility=(stage.TitleOnly or stage.HideCount) and ESlateVisibility.Collapsed or ESlateVisibility.HitTestInvisible
@@ -210,8 +219,13 @@ end
 function HUD.SetGold(pc, gold)
     local view=viewFor(pc)
     if not view or view.gold==gold then return end
+    local prevGold = view.gold
     view.gold=gold
     updateGold(view)
+    -- 仅在已有基线余额后的正向入账时播放金币音效（S_Coin 内置 1s 合并限频），避免解锁初始余额误播。
+    if type(prevGold) == 'number' and type(gold) == 'number' and gold > prevGold then
+        Sfx.PlayLocal(pc, 'S_Coin')
+    end
 end
 
 -- 创建一条无边框的物品 UMG。异步图标只更新仍在队列里的当前行。

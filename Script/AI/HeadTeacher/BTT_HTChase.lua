@@ -1,10 +1,13 @@
 local H = UGCGameSystem.UGCRequire("Script.AI.HeadTeacher.HTCommon")
+local Sfx = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxService")
 local T = {}
 function T:ReceiveExecuteAI(_,p)
     if not H.begin(self,p,"Chase") then return end
     H.setBattle(p,true)
     p.HTDetectionEnabled=false
     self.Sequence=H.bb(p):GetValueAsInt("ChaseSequenceId")
+    -- 班主任锁定目标启动冲刺追击时，在其当前位置广播急促硬底鞋冲刺音（S_Dash）。
+    Sfx.PlayAtLocationAll(p, 'S_Dash', p:K2_GetActorLocation())
     H.traceEvent(string.format("chase_enter taskSeq=%d %s", self.Sequence, H.snapshot(p,H.target(p))))
     self:ReceiveTickAI(nil,p,0)
 end

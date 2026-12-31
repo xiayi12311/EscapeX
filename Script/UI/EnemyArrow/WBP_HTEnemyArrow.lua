@@ -6,6 +6,8 @@
 ---@field OutScreenPnl UCanvasPanel
 --Edit Below--
 -- 许可沿用所属项目。控件绘制本地目标的方位、距离档位与红色侦测进度。
+local SfxConfig = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxConfig')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local WBP_HTEnemyArrow = {}
 
 local ORBIT_MARGIN = 48
@@ -155,10 +157,40 @@ local function updateOrbitArrow(self)
     setArrowTransform(self, angle)
 end
 
--- 播放组件实例配置的本地事件。空引用表示该提示静音。
--- 四个提示音事件均为 3D 模板（UGC_Ambience_3D_Template），在本地玩家位置播放，
--- 保证任何距离都能听到；用 PlaySound2D 播 3D 事件会发到远处/原点导致听不到。
+-- 生成当前目标独占的扫描循环键，避免多名怪物互相误停。
+local function scanLoopKey(self)
+    return 'HTScan_' .. tostring(self.TargetActor or self)
+end
+
+-- 停止前级预警音（白/黄预警），供红色锁定瞬间干净切音。
+local function stopPreviousWarningSound(self)
+    if self.LastWarningSoundId and self.LastWarningSoundId ~= 0 then
+        Sfx.StopSound(self.LastWarningSoundId)
+    end
+    self.LastWarningSoundId = nil
+end
+
+-- 通过 SfxService 接管组件实例的预警音效（白/黄/红/扫描），不改动蓝图旧音频引用。
+-- 全部事件均为 3D 模板，走本地玩家位置 PlaySoundAtLocation 确保任意距离可闻。
 local function playSound(self, name)
+    local pc = UGCGameSystem.GetLocalPlayerController()
+    local sfxId = SfxConfig.ArrowSoundBindings and SfxConfig.ArrowSoundBindings[name]
+    if sfxId and pc then
+        if name == 'DetectionSound' then
+            Sfx.StartLoop(pc, scanLoopKey(self), sfxId, {AttachActor = 'LocalPawn'})
+            self.DetectionLoopActive = true
+            return nil
+        end
+        if name == 'LockSound' then
+            stopPreviousWarningSound(self)
+        end
+        local id = Sfx.PlayLocal(pc, sfxId)
+        if name == 'WhiteSound' or name == 'NearSound' then
+            stopPreviousWarningSound(self)
+            if id ~= 0 then self.LastWarningSoundId = id end
+        end
+        return id
+    end
     local event = self.ArrowComponent[name]
     if not event then return nil end
     local player = getPlayer(self)
@@ -167,8 +199,13 @@ local function playSound(self, name)
         player:K2_GetActorLocation(), player:K2_GetActorRotation())
 end
 
--- 停止正在播放的发现音并释放句柄。
+-- 停止正在播放的发现/扫描循环音并释放句柄。
 local function stopDetectionSound(self)
+    if self.DetectionLoopActive then
+        self.DetectionLoopActive = nil
+        local pc = UGCGameSystem.GetLocalPlayerController()
+        if pc then Sfx.StopLoop(pc, scanLoopKey(self)) end
+    end
     if self.DetectionSoundId and self.DetectionSoundId ~= 0 then
         UGCSoundManagerSystem.StopSoundByID(self.DetectionSoundId)
     end
@@ -226,11 +263,12 @@ function WBP_HTEnemyArrow:Refresh()
     elseif distance <= source.FarDistanceCm then
         baseTier = 'far'
     end
+    if (not detected or locked) and self.WasDetecting then
+        stopDetectionSound(self)
+    end
     if locked and not self.WasLocked then playSound(self, 'LockSound') end
     if detected and not locked and not self.WasDetecting then
         self.DetectionSoundId = playSound(self, 'DetectionSound')
-    elseif (not detected or locked) and self.WasDetecting then
-        stopDetectionSound(self)
     end
     self.WasDetecting = detected and not locked
     self.WasLocked = locked
@@ -280,6 +318,7 @@ end
 -- 释放本控件独享的声音和材质引用。刷新计时器由组件统一收回。
 function WBP_HTEnemyArrow:Destruct()
     stopDetectionSound(self)
+    stopPreviousWarningSound(self)
     self.ArrowComponent = nil
     self.ProgressMaterial = nil
     self.ProgressImage = nil

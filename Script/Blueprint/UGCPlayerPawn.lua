@@ -5,6 +5,8 @@
 local Flight = UGCGameSystem.UGCRequire('Script.Gameplay.Debug.GMFlight')
 local InventoryConfig = UGCGameSystem.UGCRequire('Script.Gameplay.Inventory.InventoryConfig')
 local WeaponDamage = UGCGameSystem.UGCRequire('Script.Gameplay.ZombieDefense.SchoolWeaponDamage')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
+local SfxMonitor = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxMonitor')
 local UGCPlayerPawn = {EscapeXGMFlight = false}
 local WaterSplashEffect = '/Game/Arts_Effect/ParticleSystems/Share/P_Water_down_01.P_Water_down_01'
 local WaterSplashMinFallSpeed = 120
@@ -28,6 +30,11 @@ local function onTouchWater(pawn, entering)
     position.Z = surface.Z + water.WaterSufaceOffset
     UGCGameSystem.SpawnEmitterAtLocation(pawn, waterSplash, position,
         {Pitch=0,Yaw=0,Roll=0}, {X=1,Y=1,Z=1}, true)
+    -- 触水瞬间定位播放落水大水花音（S_Splash），并立即停掉本地玩家的高空下落风声（S_Fall）。
+    Sfx.PlayAtLocation(pawn, 'S_Splash', position)
+    if pawn == UGCGameSystem.GetLocalPlayerPawn() then
+        SfxMonitor.NotifyWaterSplash(UGCGameSystem.GetLocalPlayerController())
+    end
 end
 
 -- 在有画面的端订阅触水委托，粒子不走额外的网络 RPC。

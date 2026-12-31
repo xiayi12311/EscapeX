@@ -8,6 +8,8 @@
 local Base = require('Script.Blueprint.Prefabs.Interactables.BP_CutsceneTriggerBase')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
+local SfxMonitor = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxMonitor')
 local TeacherShowTrigger = Base.NewClass()
 
 local function valid(o)
@@ -129,8 +131,10 @@ function TeacherShowTrigger:BeginCutscenePlayback(startPlayback)
     end
     self.ShowCameraController = pc
     self.ShowOriginalViewTarget = pc:GetViewTarget()
-    -- 班主任贴窗过场前短暂压停走廊音乐，释放后再从原位置续播。
+    -- 班主任贴窗过场前短暂压停走廊音乐、掐断日光灯电流并触发黑雾闪现低频一击（S_Appear）。
     BgmService.SetLobbyPaused(pc, true)
+    SfxMonitor.StopCorridorElectric(pc)
+    Sfx.PlayLocal(pc, 'S_Appear')
     camera:K2_SetActorLocationAndRotation(
         self.ShowCameraEntryLocation, self.ShowCameraEntryRotation, false, {}, true)
     -- VTBlend_Cubic = 1; lock the outgoing POV while approaching the first frame.

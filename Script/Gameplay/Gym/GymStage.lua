@@ -1,6 +1,7 @@
 -- 管理体育馆一次性阶段的服务端状态转换，并在本地同步阶段栏与终点标记。
 local GlobalHUD = UGCGameSystem.UGCRequire('Script.UI.GlobalHUD.HUD')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local GymStage = {}
 
 -- 阶段状态会复制给所有玩家。完成状态仍保留，用于拒绝重复触发。
@@ -66,7 +67,8 @@ function GymStage.Enter(isEndTrigger)
     gameState:ForceNetUpdate()
     GymStage.Refresh(gameState)
     if started then
-        -- 首次进入体育馆看到高台时向全队播报推箱子提示。
+        -- 首次进入体育馆看到高台时播放远处无人拍球声（S_Ball）与推箱子提示。
+        Sfx.PlayAll(gameState, 'S_Ball')
         VoiceOver.PlayAll(gameState, 'VO028')
     end
     return true

@@ -6,6 +6,7 @@ local Teacher = UGCGameSystem.UGCRequire('Script.AI.HeadTeacher.HTCommon')
 local Desk = UGCGameSystem.UGCRequire('Script.Gameplay.Desk.DeskOutcomeConfig')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local Class2Gym = {}
 
 -- 体育馆探索的优先级为 30，使第一个到达入口的玩家切换到探索提示。
@@ -31,6 +32,10 @@ function Class2Gym.RefreshLocal(pc, gs)
     local phase = Teacher.valid(gs) and gs.Class2GymProgress
     HUD.SetStage(pc, StageKey, phase and phase.Phase=='Chasing'
         and gs.GymExplorationState==0 and StageInfo or nil)
+    if phase and phase.Phase == 'Cutscene' and not pc.Class2GymLookBackPlayed then
+        pc.Class2GymLookBackPlayed = true
+        Sfx.PlayLocal(pc, 'S_LookBack')
+    end
     StageSequence.RefreshLocal(pc,'Class2Gym',phase and phase.Phase=='Cutscene' and phase or nil)
 end
 

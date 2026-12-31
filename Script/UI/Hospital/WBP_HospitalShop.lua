@@ -14,6 +14,7 @@
 ---@class WBP_HospitalShop_C:UUserWidget
 local Shop = {}
 local Page = UGCGameSystem.UGCRequire("Script.UI.Hospital.HospitalShopPage")
+local Sfx = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxService")
 
 function Shop:Construct()
     if not self.bButtonsBound then
@@ -43,6 +44,7 @@ function Shop:OnFundsChanged(Funds)
 end
 
 function Shop:OnBtnExitClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), "S_Tap")
     UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DefenseShopPresentation").Close()
 end
 

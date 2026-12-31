@@ -1,5 +1,6 @@
 ---@class WBP_HospitalShopItem_C:UUserWidget
 --Edit Below--
+local Sfx = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxService")
 local WBP_HospitalShopItem = { bInitDoOnce = false }
 
 function WBP_HospitalShopItem:Construct()
@@ -69,6 +70,7 @@ function WBP_HospitalShopItem:SetLockState(State)
 end
 
 function WBP_HospitalShopItem:OnLockClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), "S_Tap")
     if self.OwnerShop then self.OwnerShop:OnLockClicked(self.CommodityData) end
 end
 
@@ -101,6 +103,7 @@ end
 
 -- 售罄也允许选中查看详情；卡片不发起购买。
 function WBP_HospitalShopItem:OnSelectedClicked()
+    Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), "S_Tap")
     if self.CommodityData and self.OwnerShop and self.OwnerShop.OnCommoditySelected then
         self.OwnerShop:OnCommoditySelected(self.CommodityData, self)
     end

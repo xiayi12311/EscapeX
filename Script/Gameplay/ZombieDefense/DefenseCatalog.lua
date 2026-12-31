@@ -71,11 +71,11 @@ local Catalog = {
         HealthOnDamageSeconds = 2,
         Hit = {
             Effect = '/Game/Arts_Effect/ParticleSystems/Impacts/P_impact_Wood_01.P_impact_Wood_01',
-            Sound = '/Game/WwiseEvent/Impact/Play_ImpactWood.Play_ImpactWood',
+            Sound = 'Asset/WwiseEvent/SHitBoard.SHitBoard',
         },
         Break = {
             Effect = '/Game/Arts_Effect/ParticleSystems/build/WoodWall/p_broken_ST_Prop_WoodWall_01.P_broken_ST_Prop_WoodWall_01',
-            Sound = '/Game/WwiseEvent/Survive/Build/Play_Wood_Explosion.Play_Wood_Explosion',
+            Sound = 'Asset/WwiseEvent/SBreak.SBreak',
         },
     },
     BoardAssault = {

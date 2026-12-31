@@ -21,6 +21,8 @@
 ---@field EffectCooldown float
 ---@field EffectSoundPath FString
 ---@field EffectEnabled bool
+local SfxConfig = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxConfig')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local Trigger = {}
 
 local function valid(o)
@@ -113,6 +115,29 @@ function Trigger:MulticastRPC_PlayEffect(audience, playerKey)
         else
             UGCSoundManagerSystem.PlaySoundAttachActor(sound, self, true)
         end
+    end
+    -- 走廊第一/二窗演出叠加专属环境音效（不修改地图原有 EffectSoundPath 语音引用）。
+    local soundPath = tostring(self.EffectSoundPath or '')
+    local objName = KismetSystemLibrary.GetObjectName(self) or ''
+    local loc = self:K2_GetActorLocation()
+    if soundPath:find('VO005') or soundPath:find('Bieranglaoshikanjian') or objName == 'BP_EffectTrigger' then
+        Sfx.PlayAtLocation(self, 'S_GlassTap', loc)
+        local delay = (SfxConfig.Monitor and SfxConfig.Monitor.Window1HorrorDelaySeconds) or 0.55
+        UGCTimerUtility.CreateLuaTimer(delay, function()
+            local pc = UGCGameSystem.GetLocalPlayerController()
+            if valid(pc) then
+                Sfx.MarkHorrorPlayed(pc)
+                Sfx.PlayLocal(pc, 'S_HorrorSound')
+            end
+        end, false, 'EscapeX.SFX.Window1Horror')
+    elseif soundPath:find('VO006') or soundPath:find('WOmenzoubudiaole') or objName == 'BP_EffectTrigger2' then
+        Sfx.PlayAtLocation(self, 'S_Frame', loc)
+        local delay = (SfxConfig.Monitor and SfxConfig.Monitor.Window2PagesDelaySeconds) or 1.80
+        UGCTimerUtility.CreateLuaTimer(delay, function()
+            if valid(self) then
+                Sfx.PlayAtLocation(self, 'S_Pages', self:K2_GetActorLocation())
+            end
+        end, false, 'EscapeX.SFX.Window2Pages')
     end
 end
 

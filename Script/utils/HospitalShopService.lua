@@ -7,6 +7,8 @@ local Delivery = UGCGameSystem.UGCRequire("Script.utils.HospitalShopDelivery")
 local Stock = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DefenseShopStock")
 local Team = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DefenseTeamPolicy")
 local Catalog = UGCGameSystem.UGCRequire("Script.Gameplay.ZombieDefense.DefenseCatalog")
+local SfxConfig = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxConfig")
+local Sfx = UGCGameSystem.UGCRequire("Script.Gameplay.SFX.SfxService")
 
 local function Valid(Object)
     return Object ~= nil and KismetSystemLibrary.IsValid(Object)
@@ -269,6 +271,30 @@ function HospitalShopService.SendState(PC)
     PC.DefenseShopMessage = nil
 end
 
+-- 根据成交发货计划向购买者派发弹药（S_Ammo）或燃气燃料（S_Fuel）补充音效。
+local function notifyDeliverySupplySfx(PC, Plan)
+    if type(Plan) ~= "table" then return end
+    local fuelId = SfxConfig.Monitor and SfxConfig.Monitor.FuelItemId or 831309001
+    local hasAmmo, hasFuel = false, false
+    local function inspectItem(itemId)
+        if type(itemId) ~= "number" or itemId <= 0 then return end
+        if itemId == fuelId then
+            hasFuel = true
+            return
+        end
+        local ok, isAmmo = pcall(UGCItemSystemV2.HasItemTagV2, itemId, "Item.Ammo")
+        if ok and isAmmo then hasAmmo = true end
+    end
+    for _, entry in ipairs(Plan) do
+        if type(entry) == "table" then
+            inspectItem(entry.ItemID or entry.ItemId)
+        end
+    end
+    if type(Plan.ReserveAmmo) == "number" and Plan.ReserveAmmo > 0 then hasAmmo = true end
+    if hasFuel then Sfx.PlayForPlayer(PC, "S_Fuel") end
+    if hasAmmo then Sfx.PlayForPlayer(PC, "S_Ammo") end
+end
+
 -- 扣款并发货。发货失败会撤销本次物品变动并退钱，无法撤销时锁定该余额帐本。
 local function GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
     local Cost = Pawn.EscapeXGMUnlimitedShop == true and 0 or Data.Price
@@ -287,6 +313,7 @@ local function GivePaid(PC, Record, Pawn, Data, Plan, RequestID)
     local AddedOK, Added = pcall(Fulfillment.Give, Pawn, Plan, Transaction)
     if AddedOK then
         SetFault(nil)
+        notifyDeliverySupplySfx(PC, Plan)
         return "购买成功：" .. tostring(Data.Name), true, Transaction
     end
     local Restored, Error = pcall(Fulfillment.Rollback, Pawn, Before, Transaction)
@@ -365,12 +392,18 @@ local function RunAction(PC, RequestID, Callback)
     PC.HospitalShopLastRequestID = RequestID
     Record.LastRequestID, Record.bBusy = RequestID, true
     PC.bHospitalShopBuying = true
-    local OK, Message = pcall(Callback, Context)
+    local OK, Message, Success = pcall(Callback, Context)
     PC.bHospitalShopBuying = false
     Record.bBusy = false
     if not OK then
         ugcprint("[HospitalShop] purchase error=" .. tostring(Message))
         Message = PC.HospitalShopTransactionFault and "发货状态异常，请检查服务器日志" or "商店操作失败，请稍后重试"
+        Success = false
+    end
+    if Success == true then
+        Sfx.PlayForPlayer(PC, "S_Buy")
+    else
+        Sfx.PlayForPlayer(PC, "S_Fail")
     end
     ugcprint("[HospitalShop] result request=" .. tostring(RequestID) .. " message=" .. tostring(Message))
     PC.DefenseShopMessage = Message
@@ -409,7 +442,7 @@ function HospitalShopService.Refresh(PC, RequestID, RoundID, Day, OfferVersion)
         Daily.OfferVersion = Manager.Offers.RandomOfferSerial
         SetTransactionFault(PC, nil)
         ugcprint(string.format("[HospitalShop] refresh day=%d used=%d cost=%d", Daily.Day, Daily.RefreshUsed, Cost))
-        return "特供商品已刷新"
+        return "特供商品已刷新", true
     end)
 end
 
@@ -435,7 +468,7 @@ function HospitalShopService.Lock(PC, ID, RequestID, RoundID, Day, OfferVersion)
         end
         Record.RandomOfferSerial = Record.RandomOfferSerial + 1
         Daily.OfferVersion = Record.RandomOfferSerial
-        return Record.RandomLock and "商品已锁定，跨波与刷新保留" or "商品已解锁"
+        return Record.RandomLock and "商品已锁定，跨波与刷新保留" or "商品已解锁", true
     end)
 end
 

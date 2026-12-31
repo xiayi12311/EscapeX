@@ -8,7 +8,8 @@
 ---@field DefaultSceneRoot USceneComponent
 ---@field Enabled bool
 --Edit Below--
--- 守点启动点同步运行状态和 HUD 展示快照。
+-- 守点启动点同步运行状态和 HUD 展示快照，并控制充能底噪（S_Charge）的启停。
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local Point = {DefenseStarted = false, DefenseStatusText = '', DefenseHUDState = {}, DefenseRewardState = {}}
 -- 注册客户端需要的守点和展示状态。
 function Point:GetReplicatedProperties()
@@ -50,6 +51,14 @@ function Point:RefreshChargeDisplay()
     display:RequestRedraw()
     self.ChargePercent = percent
     self.ChargeStatusShowing = charging
+    -- 装置充能中挂在启动点上播放 S_Charge 循环底噪，充能满、失败或停止后立即关闭。
+    local pc = UGCGameSystem.GetLocalPlayerController()
+    local loopKey = 'DefenseCharge_' .. tostring(self)
+    if charging and pc then
+        Sfx.StartLoop(pc, loopKey, 'S_Charge', {AttachActor = self})
+    elseif pc then
+        Sfx.StopLoop(pc, loopKey)
+    end
 end
 
 -- 仅用领取名单控制奖励光效；喷射器模型独立常驻。
@@ -91,6 +100,15 @@ function Point:ReceiveBeginPlay()
     end
     self:RefreshChargeDisplay()
     self:OnRep_DefenseRewardState()
+end
+
+-- 启动点销毁或关卡卸载时停止充能底噪循环，避免音效句柄残留。
+function Point:ReceiveEndPlay(reason)
+    if not KismetSystemLibrary.IsDedicatedServer(self) then
+        local pc = UGCGameSystem.GetLocalPlayerController()
+        if pc then Sfx.StopLoop(pc, 'DefenseCharge_' .. tostring(self)) end
+    end
+    Point.SuperClass.ReceiveEndPlay(self, reason)
 end
 
 return Point

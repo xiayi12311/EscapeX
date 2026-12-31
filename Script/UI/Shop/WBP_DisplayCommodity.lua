@@ -6,6 +6,7 @@
 --Edit Below--
 ---@class WBP_DisplayCommodity_C:UUserWidget
 -- 许可沿用所属项目。购买面板只渲染当前焦点与交易状态。
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local WBP_DisplayCommodity = {}
 
 -- 注册购买按钮，点击与交互键共用该按钮的委托。
@@ -39,6 +40,7 @@ end
 -- 把点击交给当前聚焦上下文。关闭时或库存不可用时忽略残留的输入事件。
 function WBP_DisplayCommodity:OnBuyClicked()
     if self.DisplayActive and self.BuyHandler and self:GetWidgetFromName('BuyButton'):GetIsEnabled() then
+        Sfx.PlayLocal(UGCGameSystem.GetLocalPlayerController(), 'S_Tap')
         self.BuyHandler()
     end
 end

@@ -39,6 +39,9 @@ local GroundRouteView = UGCGameSystem.UGCRequire('Script.Gameplay.Route.GroundRo
 local GuideHighlightView = UGCGameSystem.UGCRequire('Script.Gameplay.Guide.GuideHighlightView')
 local VoiceOver = UGCGameSystem.UGCRequire('Script.Gameplay.VoiceOver.VoiceOverService')
 local BgmService = UGCGameSystem.UGCRequire('Script.Gameplay.BGM.BgmService')
+local SfxConfig = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxConfig')
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
+local SfxMonitor = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxMonitor')
 local PlayerController={GroundGuidePoints={}}
 
 -- 注册同步给本地客户端的地面引导折线点，断线重连后可自动恢复当前路径。
@@ -68,6 +71,7 @@ function PlayerController:ReceiveBeginPlay()
     GroundRouteView.Begin(self)
     GuideHighlightView.Begin(self)
     BgmService.Begin(self)
+    SfxMonitor.Begin(self)
     PushPullPresentation.Monitor()
     OpeningGuide.Play(self, StartSequence.PlayLocal)
     ClassroomHUD.Begin(self)
@@ -96,6 +100,8 @@ function PlayerController:ReceiveEndPlay(reason)
     OpeningGuide.Stop(self)
     StartSequence.StopLocal(self)
     VoiceOver.StopLocal(self)
+    SfxMonitor.End(self)
+    Sfx.ClearLocal(self)
     PlayerController.SuperClass.ReceiveEndPlay(self,reason)
 end
 
@@ -124,7 +130,7 @@ function PlayerController:GetAvailableServerRPCs()
         'ServerRequestZombieBoard', 'ServerCompleteZombieBoard', 'ServerCancelZombieBoard', 'ClientZombieBoardResult',
         'ServerRequestZombieReward', 'ClientZombieRewardResult',
         'ServerRequestBossBreakShot', 'ServerPaidReviveChoose', 'ClientPaidReviveState', 'ClientPaidReviveBuy',
-        'ClientPlayVoiceOver', 'ClientBgmChaseStopped'
+        'ClientPlayVoiceOver', 'ClientBgmChaseStopped', 'ClientPlaySfx', 'ClientStopSfx'
 end
 
 -- 将本控制器的死亡选择交给服务器；客户端不能指定其他玩家。
@@ -136,6 +142,10 @@ end
 -- 显示服务器记录的死亡状态；界面实例由本地控制器持有。
 function PlayerController:ClientPaidReviveState(sessionId, phase, deadline, price, message)
     if phase == 'Choice' then ShopPresentation.Close(self) end
+    if phase == 'Choice' and type(message) == 'string' and message ~= ''
+        and (message:find('不足') or message:find('不可用') or message:find('失败') or message:find('超时')) then
+        Sfx.PlayLocal(self, 'S_Fail')
+    end
     PaidReviveView.Receive(self, sessionId, phase, deadline, price, message)
 end
 
@@ -144,9 +154,26 @@ function PlayerController:ClientPaidReviveBuy(sessionId, productId, price, buyAt
     PaidReviveView.Buy(self, sessionId, productId, price, buyAttempt)
 end
 
--- 接收服务端针对本玩家的逃跑结束通知，只影响当前客户端的追击音乐。
+-- 接收服务端针对本玩家的逃跑结束通知，只影响当前客户端的追击音乐；进入安全区同步播 S_Safe。
 function PlayerController:ClientBgmChaseStopped(reason)
     BgmService.NotifyChaseStopped(self, reason)
+    if reason == 'safe' then
+        Sfx.PlayLocal(self, 'S_Safe')
+    end
+end
+
+-- 接收服务端派发的一次性或定位音效 RPC，仅在本地控制器播放。
+function PlayerController:ClientPlaySfx(sfxId, mode, hasLoc, x, y, z, allowExtra)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        Sfx.HandleClientPlayRpc(self, sfxId, mode, hasLoc, x, y, z, allowExtra)
+    end
+end
+
+-- 接收服务端停止循环音效通道的 RPC，仅在本地控制器生效。
+function PlayerController:ClientStopSfx(loopKey)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        Sfx.HandleClientStopRpc(self, loopKey)
+    end
 end
 
 function PlayerController:RPC_Server_SelectHospitalWeapon(itemType,itemId,instanceId)
@@ -206,7 +233,10 @@ function PlayerController:ClientOpenDefenseShop()
 end
 
 function PlayerController:ClientDefenseShopDenied(point)
-    if self == UGCGameSystem.GetLocalPlayerController() then ZombieStartFocus.ShopDenied(point) end
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        Sfx.PlayLocal(self, 'S_Fail')
+        ZombieStartFocus.ShopDenied(point)
+    end
 end
 
 -- 受理当前控制器的展示点购买请求，价格和商品编号均由服务器读取。
@@ -217,6 +247,7 @@ end
 -- 将购买结果交给当前本地交互视图，目标销毁时仍能给出购买反馈。
 function PlayerController:ClientDisplayCommodityResult(request, message, success)
     if self == UGCGameSystem.GetLocalPlayerController() then
+        Sfx.PlayLocal(self, success and 'S_Buy' or 'S_Fail')
         ZombieStartFocus.DisplayResult(request, message, success)
     end
 end
@@ -328,6 +359,10 @@ function PlayerController:ClientDeskContentFound(outcomeId)
     end
     -- 绑定了专属配音的课桌物品（暑假作业/蜘蛛/发霉面包）由配音系统同步呈现音频与字幕，
     -- 避免原底部提示与配音字幕连续排队导致音画错位。
+    local sfxId = SfxConfig.DeskContentBindings and SfxConfig.DeskContentBindings[outcomeId]
+    if sfxId then
+        Sfx.PlayLocal(self, sfxId)
+    end
     local voId = VoiceOver.GetDeskContentVoiceId(outcomeId)
     if voId then
         VoiceOver.PlayLocal(self, voId)
@@ -425,6 +460,9 @@ function PlayerController:ServerRequestZombieStart(point, sequence)
 end
 
 function PlayerController:ClientZombieStartResult(sequence, ok, reason)
+    if self == UGCGameSystem.GetLocalPlayerController() and not ok then
+        Sfx.PlayLocal(self, 'S_Fail')
+    end
     ZombieStartFocus.Result(sequence, ok, reason)
 end
 
@@ -439,6 +477,14 @@ end
 
 -- 交给当前客户端交互层消费对应序号的回应。
 function PlayerController:ClientZombieRewardResult(sequence, ok, message)
+    if self == UGCGameSystem.GetLocalPlayerController() then
+        if ok then
+            Sfx.PlayLocal(self, 'S_Equip')
+            Sfx.PlayLocal(self, 'S_Fuel')
+        else
+            Sfx.PlayLocal(self, 'S_Fail')
+        end
+    end
     ZombieStartFocus.RewardResult(sequence, ok, message)
 end
 
@@ -469,6 +515,9 @@ end
 
 -- 将服务端预约或结算反馈交给本地封窗交互。
 function PlayerController:ClientZombieBoardResult(sequence, ok, completed, message, retryAfter)
+    if self == UGCGameSystem.GetLocalPlayerController() and not ok and (retryAfter or 0) <= 0 then
+        Sfx.PlayLocal(self, 'S_Fail')
+    end
     ZombieBoardFocus.Result(sequence, ok, completed, message, retryAfter)
 end
 

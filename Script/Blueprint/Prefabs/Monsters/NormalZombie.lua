@@ -2,6 +2,7 @@
 ---@field HitBox UCapsuleComponent
 --Edit Below--
 ---@type NormalZombie_C
+local Sfx = UGCGameSystem.UGCRequire('Script.Gameplay.SFX.SfxService')
 local NormalZombie = {}
 
 function NormalZombie:ReceiveBeginPlay()
@@ -66,6 +67,13 @@ end
 --     return Damage
 -- end
 
+-- 受击后向造成伤害的玩家发送命中反馈音效（S_Hit 在客户端限频防连发爆音）。
+function NormalZombie:PostTakeDamageEvent(Damage, EventInstigator)
+    if self:HasAuthority() and type(Damage) == 'number' and Damage > 0 and EventInstigator then
+        Sfx.PlayForPlayer(EventInstigator, 'S_Hit')
+    end
+end
+
 ---角色死亡事件
 ---生效范围：服务器&客户端
 ---@param Damage float 伤害值
@@ -74,6 +82,10 @@ end
 ---@param FDamageEvent DamageEvent 伤害事件
 ---@param DamageTypeID int32 伤害类型
 function NormalZombie:BPDie(KillingDamage, EventInstigator, DamageCauser, DamageEvent, DamageTypeID)
+    if not KismetSystemLibrary.IsDedicatedServer(self) then
+        -- 伪人死亡消散定位音效（S_Kill 内置 0.18s 冷却合并群怪击杀）。
+        Sfx.PlayAtLocation(self, 'S_Kill', self:K2_GetActorLocation())
+    end
     if self:HasAuthority() then
         -- 只有服务端才可以掉落
         self.UGCPresetCommonDropItemComponent:StartDrop(self, EventInstigator, {})
